@@ -19,9 +19,8 @@ C_Status row_lerp_dot_kernel_cpu(void **inputs, void **outputs) {
     cpu_set_last_error("row_lerp_dot: null array pointer");
     return C_FAILED;
   }
-  if (matrix->dtype != INSIGHT_DTYPE_F64 ||
-      frac->dtype != INSIGHT_DTYPE_F64 || weights->dtype != INSIGHT_DTYPE_F64 ||
-      out->dtype != INSIGHT_DTYPE_F64) {
+  if (matrix->dtype != INSIGHT_DTYPE_F64 || frac->dtype != INSIGHT_DTYPE_F64 ||
+      weights->dtype != INSIGHT_DTYPE_F64 || out->dtype != INSIGHT_DTYPE_F64) {
     cpu_set_last_error("row_lerp_dot: matrix, frac, weights, out must be f64");
     return C_FAILED;
   }
@@ -44,8 +43,8 @@ C_Status row_lerp_dot_kernel_cpu(void **inputs, void **outputs) {
     return C_FAILED;
   }
 
-  const double *mdata = static_cast<const double *>(matrix->data) +
-                        matrix->offset;
+  const double *mdata =
+      static_cast<const double *>(matrix->data) + matrix->offset;
   const int64_t *lo_data = static_cast<const int64_t *>(lo->data) + lo->offset;
   const int64_t *hi_data = static_cast<const int64_t *>(hi->data) + hi->offset;
   const double *fdata = static_cast<const double *>(frac->data) + frac->offset;

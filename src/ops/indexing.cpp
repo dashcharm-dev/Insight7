@@ -192,11 +192,10 @@ Array take(const Array &x, const Array &indices, std::optional<int> axis) {
 Array row_lerp_dot(const Array &matrix, const Array &lo_indices,
                    const Array &hi_indices, const Array &frac,
                    const Array &weights) {
-  INS_CHECK(matrix.shape().ndim() == 2,
-            "row_lerp_dot: matrix must be 2D, got ", matrix.shape().ndim(),
-            "D");
-  INS_CHECK(lo_indices.shape().ndim() == 1 &&
-                hi_indices.shape().ndim() == 1 && frac.shape().ndim() == 1,
+  INS_CHECK(matrix.shape().ndim() == 2, "row_lerp_dot: matrix must be 2D, got ",
+            matrix.shape().ndim(), "D");
+  INS_CHECK(lo_indices.shape().ndim() == 1 && hi_indices.shape().ndim() == 1 &&
+                frac.shape().ndim() == 1,
             "row_lerp_dot: lo, hi, and frac must be 1D");
   INS_CHECK(weights.shape().ndim() == 2,
             "row_lerp_dot: weights must be 2D, got ", weights.shape().ndim(),
@@ -245,15 +244,14 @@ Array row_lerp_dot(const Array &matrix, const Array &lo_indices,
   ArrayIterator iter =
       schema.make_transform_iterator({mat, lo, hi, fr, w}, {result});
   auto arrays = iter.arrays();
-  OpRegistry::launch_schema(
-      "row_lerp_dot", place, DType::F64,
-      {OpRegistry::array_arg(arrays[5].layout_ptr()),
-       OpRegistry::array_arg(arrays[0].layout_ptr()),
-       OpRegistry::array_arg(arrays[1].layout_ptr()),
-       OpRegistry::array_arg(arrays[2].layout_ptr()),
-       OpRegistry::array_arg(arrays[3].layout_ptr()),
-       OpRegistry::array_arg(arrays[4].layout_ptr())},
-      {OpRegistry::array_arg(arrays[5].layout_ptr())});
+  OpRegistry::launch_schema("row_lerp_dot", place, DType::F64,
+                            {OpRegistry::array_arg(arrays[5].layout_ptr()),
+                             OpRegistry::array_arg(arrays[0].layout_ptr()),
+                             OpRegistry::array_arg(arrays[1].layout_ptr()),
+                             OpRegistry::array_arg(arrays[2].layout_ptr()),
+                             OpRegistry::array_arg(arrays[3].layout_ptr()),
+                             OpRegistry::array_arg(arrays[4].layout_ptr())},
+                            {OpRegistry::array_arg(arrays[5].layout_ptr())});
   return result;
 }
 
