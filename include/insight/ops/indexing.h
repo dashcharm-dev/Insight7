@@ -77,6 +77,19 @@ Array put_along_axis(const Array &x, const Array &indices, const Array &values,
 Array gather(const Array &x, int dim, const Array &index);
 
 /**
+ * @brief Compute a fused dot product between a row-interpolated matrix and
+ * per-row weights.
+ *
+ * For each row i: out[i] = sum_j (matrix[lo[i], j] +
+ * (matrix[hi[i], j] - matrix[lo[i], j]) * frac[i]) * weights[i, j].
+ * Matrix has shape {rows, cols}; lo/hi are int64 index vectors {n};
+ * frac is float64 {n}; weights is float64 {n, cols}.
+ */
+Array row_lerp_dot(const Array &matrix, const Array &lo_indices,
+                   const Array &hi_indices, const Array &frac,
+                   const Array &weights);
+
+/**
  * @brief Scatter values into an array at given indices.
  *
  * @param x Input array (output shape is same as x)

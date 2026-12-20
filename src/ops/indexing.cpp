@@ -186,6 +186,78 @@ Array take(const Array &x, const Array &indices, std::optional<int> axis) {
 }
 
 // ============================================================================
+// row_lerp_dot (fused bilinear row sampling + weighted reduction)
+// ============================================================================
+
+Array row_lerp_dot(const Array &matrix, const Array &lo_indices,
+                   const Array &hi_indices, const Array &frac,
+                   const Array &weights) {
+  INS_CHECK(matrix.shape().ndim() == 2,
+            "row_lerp_dot: matrix must be 2D, got ", matrix.shape().ndim(),
+            "D");
+  INS_CHECK(lo_indices.shape().ndim() == 1 &&
+                hi_indices.shape().ndim() == 1 && frac.shape().ndim() == 1,
+            "row_lerp_dot: lo, hi, and frac must be 1D");
+  INS_CHECK(weights.shape().ndim() == 2,
+            "row_lerp_dot: weights must be 2D, got ", weights.shape().ndim(),
+            "D");
+  const int64_t n = lo_indices.shape().dim(0);
+  const int64_t cols = matrix.shape().dim(1);
+  INS_CHECK(hi_indices.shape().dim(0) == n && frac.shape().dim(0) == n,
+            "row_lerp_dot: lo, hi, and frac must have equal lengths");
+  INS_CHECK(weights.shape().dim(0) == n && weights.shape().dim(1) == cols,
+            "row_lerp_dot: weights shape must be {", n, ", ", cols, "}, got ",
+            weights.shape().dim(0), "x", weights.shape().dim(1));
+
+  const Place place = matrix.place();
+  Array mat = matrix.dtype() == DType::F64 && place == matrix.place()
+                  ? matrix.contiguous()
+                  : matrix.to(place, DType::F64).contiguous();
+  Array lo = lo_indices.place() == place && lo_indices.dtype() == DType::I64
+                 ? lo_indices.contiguous()
+                 : lo_indices.to(place, DType::I64).contiguous();
+  Array hi = hi_indices.place() == place && hi_indices.dtype() == DType::I64
+                 ? hi_indices.contiguous()
+                 : hi_indices.to(place, DType::I64).contiguous();
+  Array fr = frac.place() == place && frac.dtype() == DType::F64
+                 ? frac.contiguous()
+                 : frac.to(place, DType::F64).contiguous();
+  Array w = weights.place() == place && weights.dtype() == DType::F64
+                ? weights.contiguous()
+                : weights.to(place, DType::F64).contiguous();
+
+  Array result(Shape({n}), DType::F64, place);
+  if (n == 0) {
+    return result;
+  }
+
+  OpSchema schema(
+      "row_lerp_dot", OpKind::Indexing,
+      {{"matrix", OpArgumentKind::Array, OpArgumentAccess::ReadOnly},
+       {"lo", OpArgumentKind::Array, OpArgumentAccess::ReadOnly},
+       {"hi", OpArgumentKind::Array, OpArgumentAccess::ReadOnly},
+       {"frac", OpArgumentKind::Array, OpArgumentAccess::ReadOnly},
+       {"weights", OpArgumentKind::Array, OpArgumentAccess::ReadOnly}},
+      {{"out", OpArgumentKind::Array, OpArgumentAccess::WriteOnly}});
+  schema.promotion(OpPromotionRule::Identity)
+      .fallback(OpFallbackRule::StructuredCpu);
+
+  ArrayIterator iter =
+      schema.make_transform_iterator({mat, lo, hi, fr, w}, {result});
+  auto arrays = iter.arrays();
+  OpRegistry::launch_schema(
+      "row_lerp_dot", place, DType::F64,
+      {OpRegistry::array_arg(arrays[5].layout_ptr()),
+       OpRegistry::array_arg(arrays[0].layout_ptr()),
+       OpRegistry::array_arg(arrays[1].layout_ptr()),
+       OpRegistry::array_arg(arrays[2].layout_ptr()),
+       OpRegistry::array_arg(arrays[3].layout_ptr()),
+       OpRegistry::array_arg(arrays[4].layout_ptr())},
+      {OpRegistry::array_arg(arrays[5].layout_ptr())});
+  return result;
+}
+
+// ============================================================================
 // take_along_axis
 // ============================================================================
 
