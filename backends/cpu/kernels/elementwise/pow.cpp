@@ -16,7 +16,7 @@
 
 #include "../common/half_utils.h"
 #include "common.h"
-#include <complex.h>
+#include <complex>
 
 // ============================================================================
 // Integer Power Function (fast exponentiation)

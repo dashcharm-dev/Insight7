@@ -91,15 +91,15 @@ static void cpu_roll_nd_impl(const T *src, T *dst, int64_t ndim,
   int64_t block_size = axis_size * inner_stride;
   int64_t num_blocks = outer_stride;
 
-#pragma omp parallel for collapse(2)
-  for (int64_t block = 0; block < num_blocks; ++block) {
-    for (int64_t inner = 0; inner < inner_stride; ++inner) {
-      for (int64_t k = 0; k < axis_size; ++k) {
-        int64_t src_idx = block * block_size + k * inner_stride + inner;
-        int64_t dst_idx = block * block_size +
-                          ((k + shift) % axis_size) * inner_stride + inner;
-        dst[dst_idx] = src[src_idx];
-      }
+#pragma omp parallel for
+  for (int64_t work = 0; work < num_blocks * inner_stride; ++work) {
+    const int64_t block = work / inner_stride;
+    const int64_t inner = work - block * inner_stride;
+    for (int64_t k = 0; k < axis_size; ++k) {
+      int64_t src_idx = block * block_size + k * inner_stride + inner;
+      int64_t dst_idx =
+          block * block_size + ((k + shift) % axis_size) * inner_stride + inner;
+      dst[dst_idx] = src[src_idx];
     }
   }
 }

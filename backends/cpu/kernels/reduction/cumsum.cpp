@@ -38,16 +38,15 @@ static void compute_strides(int64_t ndim, const int64_t *dims, int axis,
 template <typename T>
 static void cumsum_impl(const T *src, T *dst, int64_t axis_size,
                         int64_t outer_stride, int64_t inner_stride) {
-#pragma omp parallel for collapse(2)
-  for (int64_t outer = 0; outer < outer_stride; ++outer) {
-    for (int64_t inner = 0; inner < inner_stride; ++inner) {
-      T acc = 0;
-      for (int64_t k = 0; k < axis_size; ++k) {
-        int64_t idx =
-            outer * axis_size * inner_stride + k * inner_stride + inner;
-        acc += src[idx];
-        dst[idx] = acc;
-      }
+#pragma omp parallel for
+  for (int64_t work = 0; work < outer_stride * inner_stride; ++work) {
+    const int64_t outer = work / inner_stride;
+    const int64_t inner = work - outer * inner_stride;
+    T acc = 0;
+    for (int64_t k = 0; k < axis_size; ++k) {
+      int64_t idx = outer * axis_size * inner_stride + k * inner_stride + inner;
+      acc += src[idx];
+      dst[idx] = acc;
     }
   }
 }
@@ -124,16 +123,16 @@ C_Status cumsum_kernel_cpu(void **inputs, void **outputs) {
   case INSIGHT_DTYPE_F16: {
     const uint16_t *src = (const uint16_t *)x->data;
     uint16_t *dst = (uint16_t *)out->data;
-#pragma omp parallel for collapse(2)
-    for (int64_t outer = 0; outer < outer_stride; ++outer) {
-      for (int64_t inner = 0; inner < inner_stride; ++inner) {
-        float acc = 0.0f;
-        for (int64_t k = 0; k < axis_size; ++k) {
-          int64_t idx =
-              outer * axis_size * inner_stride + k * inner_stride + inner;
-          acc += insight::f16_to_f32(src[idx]);
-          dst[idx] = insight::f32_to_f16(acc);
-        }
+#pragma omp parallel for
+    for (int64_t work = 0; work < outer_stride * inner_stride; ++work) {
+      const int64_t outer = work / inner_stride;
+      const int64_t inner = work - outer * inner_stride;
+      float acc = 0.0f;
+      for (int64_t k = 0; k < axis_size; ++k) {
+        int64_t idx =
+            outer * axis_size * inner_stride + k * inner_stride + inner;
+        acc += insight::f16_to_f32(src[idx]);
+        dst[idx] = insight::f32_to_f16(acc);
       }
     }
     break;
@@ -141,16 +140,16 @@ C_Status cumsum_kernel_cpu(void **inputs, void **outputs) {
   case INSIGHT_DTYPE_BF16: {
     const uint16_t *src = (const uint16_t *)x->data;
     uint16_t *dst = (uint16_t *)out->data;
-#pragma omp parallel for collapse(2)
-    for (int64_t outer = 0; outer < outer_stride; ++outer) {
-      for (int64_t inner = 0; inner < inner_stride; ++inner) {
-        float acc = 0.0f;
-        for (int64_t k = 0; k < axis_size; ++k) {
-          int64_t idx =
-              outer * axis_size * inner_stride + k * inner_stride + inner;
-          acc += insight::bf16_to_f32(src[idx]);
-          dst[idx] = insight::f32_to_bf16(acc);
-        }
+#pragma omp parallel for
+    for (int64_t work = 0; work < outer_stride * inner_stride; ++work) {
+      const int64_t outer = work / inner_stride;
+      const int64_t inner = work - outer * inner_stride;
+      float acc = 0.0f;
+      for (int64_t k = 0; k < axis_size; ++k) {
+        int64_t idx =
+            outer * axis_size * inner_stride + k * inner_stride + inner;
+        acc += insight::bf16_to_f32(src[idx]);
+        dst[idx] = insight::f32_to_bf16(acc);
       }
     }
     break;
