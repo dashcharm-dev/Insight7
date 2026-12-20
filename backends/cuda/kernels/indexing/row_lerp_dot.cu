@@ -11,7 +11,7 @@ row_lerp_dot_kernel(const double *matrix, const int64_t *lo, const int64_t *hi,
                     int64_t n, int64_t cols, int64_t mstride0, int64_t mstride1,
                     int64_t wstride0, int64_t wstride1, int64_t moffset,
                     int64_t woffset, int64_t ooffset, int64_t ostride) {
-  const int64_t i = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  const int64_t i = static_cast<int64_t>(blockIdx.x);
   if (i >= n) {
     return;
   }
@@ -21,13 +21,24 @@ row_lerp_dot_kernel(const double *matrix, const int64_t *lo, const int64_t *hi,
   const double *row_lo = matrix + moffset + l * mstride0;
   const double *row_hi = matrix + moffset + h * mstride0;
   const double *w = weights + woffset + i * wstride0;
+  __shared__ double partial[128];
   double sum = 0.0;
-  for (int64_t j = 0; j < cols; ++j) {
+  for (int64_t j = threadIdx.x; j < cols; j += blockDim.x) {
     const double v_lo = row_lo[j * mstride1];
     const double v_hi = row_hi[j * mstride1];
     sum += (v_lo + (v_hi - v_lo) * f) * w[j * wstride1];
   }
-  out[ooffset + i * ostride] = sum;
+  partial[threadIdx.x] = sum;
+  __syncthreads();
+  for (int stride = blockDim.x / 2; stride > 0; stride >>= 1) {
+    if (threadIdx.x < stride) {
+      partial[threadIdx.x] += partial[threadIdx.x + stride];
+    }
+    __syncthreads();
+  }
+  if (threadIdx.x == 0) {
+    out[ooffset + i * ostride] = partial[0];
+  }
 }
 
 } // namespace
@@ -68,8 +79,8 @@ C_Status row_lerp_dot_kernel_gpu(void **inputs, void **outputs) {
     return C_FAILED;
   }
 
-  const int threads = 256;
-  const int blocks = static_cast<int>((n + threads - 1) / threads);
+  const int threads = 128;
+  const int blocks = static_cast<int>(n);
   row_lerp_dot_kernel<<<blocks, threads>>>(
       static_cast<const double *>(matrix->data),
       static_cast<const int64_t *>(lo->data) + lo->offset,
