@@ -119,8 +119,8 @@ TEST_F(MemoryTestCPU, ConcurrentCopiesAndViewsKeepStorageAlive) {
       for (int i = 0; i < kIterations; ++i) {
         const ins::Array copy = root;
         const ins::Array view = root.slice(0, 1, 4);
-        if (copy.data<double>()[0] != 1.0 ||
-            copy.data<double>()[3] != 4.0 || view.numel() != 3) {
+        if (copy.data<double>()[0] != 1.0 || copy.data<double>()[3] != 4.0 ||
+            view.numel() != 3) {
           failures.fetch_add(1, std::memory_order_relaxed);
           return;
         }

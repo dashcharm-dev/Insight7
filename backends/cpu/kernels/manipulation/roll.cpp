@@ -97,8 +97,8 @@ static void cpu_roll_nd_impl(const T *src, T *dst, int64_t ndim,
     const int64_t inner = work - block * inner_stride;
     for (int64_t k = 0; k < axis_size; ++k) {
       int64_t src_idx = block * block_size + k * inner_stride + inner;
-      int64_t dst_idx = block * block_size +
-                        ((k + shift) % axis_size) * inner_stride + inner;
+      int64_t dst_idx =
+          block * block_size + ((k + shift) % axis_size) * inner_stride + inner;
       dst[dst_idx] = src[src_idx];
     }
   }

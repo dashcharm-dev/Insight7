@@ -44,8 +44,7 @@ static void cumsum_impl(const T *src, T *dst, int64_t axis_size,
     const int64_t inner = work - outer * inner_stride;
     T acc = 0;
     for (int64_t k = 0; k < axis_size; ++k) {
-      int64_t idx =
-          outer * axis_size * inner_stride + k * inner_stride + inner;
+      int64_t idx = outer * axis_size * inner_stride + k * inner_stride + inner;
       acc += src[idx];
       dst[idx] = acc;
     }
