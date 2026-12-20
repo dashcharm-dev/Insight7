@@ -16,7 +16,7 @@
 
 #include "../../registry/cpu_registry.h"
 #include "insight/c_api/array.h"
-#include <complex.h>
+#include <complex>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
