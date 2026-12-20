@@ -32,15 +32,14 @@ template <typename T>
 static void cpu_tril_impl(const T *src, T *dst, int64_t rows, int64_t cols,
                           int64_t k) {
 
-#pragma omp parallel for collapse(2)
-  for (int64_t i = 0; i < rows; ++i) {
-    for (int64_t j = 0; j < cols; ++j) {
-      int64_t idx = i * cols + j;
-      if (j <= i + k) {
-        dst[idx] = src[idx];
-      } else {
-        dst[idx] = 0;
-      }
+#pragma omp parallel for
+  for (int64_t linear = 0; linear < rows * cols; ++linear) {
+    const int64_t i = linear / cols;
+    const int64_t j = linear - i * cols;
+    if (j <= i + k) {
+      dst[linear] = src[linear];
+    } else {
+      dst[linear] = 0;
     }
   }
 }
