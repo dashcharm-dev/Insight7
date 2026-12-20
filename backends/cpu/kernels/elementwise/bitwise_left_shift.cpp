@@ -14,6 +14,10 @@
 
 #include "common.h"
 
+static inline bool cpu_bitwise_left_shift_bool(bool a, bool b) {
+  return static_cast<bool>(static_cast<int>(a) << static_cast<int>(b));
+}
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -36,7 +40,7 @@ C_Status bitwise_left_shift_kernel_cpu(void **inputs, void **outputs) {
 
   switch (a->dtype) {
   case INSIGHT_DTYPE_BOOL:
-    ELEMENTWISE_KERNEL_LOOP(bool, <<);
+    ELEMENTWISE_KERNEL_LOOP_Func(bool, cpu_bitwise_left_shift_bool);
     break;
   case INSIGHT_DTYPE_U8:
     ELEMENTWISE_KERNEL_LOOP(uint8_t, <<);
