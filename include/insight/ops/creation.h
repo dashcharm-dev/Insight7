@@ -63,16 +63,72 @@ Array logspace(double start, double stop, int64_t num, double base = 10.0,
 
 // ========== Create from Existing Data ==========
 
+namespace detail {
+
+template <typename T>
+Array to_array_from_host(const T *data, int64_t count, const Shape &shape,
+                         const Place &place) {
+  INS_CHECK(count >= 0 && shape.numel() == count,
+            "to_array: shape.numel() must equal data size");
+  Array result = Array::empty(shape, dtype_of<T>(), place);
+  if (count == 0) {
+    return result;
+  }
+  if (place.is_cpu()) {
+    std::copy(data, data + count, result.data<T>());
+  } else {
+    place.copy_from_host(result.data(), data,
+                         static_cast<size_t>(count) * sizeof(T));
+  }
+  return result;
+}
+
+template <typename T>
+Array to_array_from_vector(const std::vector<T> &data, const Shape &shape,
+                           const Place &place) {
+  INS_CHECK(shape.numel() == static_cast<int64_t>(data.size()),
+            "to_array: shape.numel() must equal data.size()");
+  Array result = Array::empty(shape, dtype_of<T>(), place);
+  if (data.empty()) {
+    return result;
+  }
+  if (place.is_cpu()) {
+    std::copy(data.begin(), data.end(), result.data<T>());
+  } else {
+    place.copy_from_host(result.data(), data.data(), data.size() * sizeof(T));
+  }
+  return result;
+}
+
+inline Array to_array_from_vector(const std::vector<bool> &data,
+                                  const Shape &shape, const Place &place) {
+  INS_CHECK(shape.numel() == static_cast<int64_t>(data.size()),
+            "to_array: shape.numel() must equal data.size()");
+  Array result = Array::empty(shape, DType::BOOL, place);
+  if (data.empty()) {
+    return result;
+  }
+  std::vector<uint8_t> bytes(data.size());
+  for (size_t i = 0; i < data.size(); ++i) {
+    bytes[i] = data[i] ? 1 : 0;
+  }
+  if (place.is_cpu()) {
+    std::memcpy(result.data(), bytes.data(), bytes.size());
+  } else {
+    place.copy_from_host(result.data(), bytes.data(), bytes.size());
+  }
+  return result;
+}
+
+} // namespace detail
+
 /**
  * @brief Create an array from a vector (auto-deduced dtype).
  */
 template <typename T>
 Array to_array(const std::vector<T> &data, const Place &place = get_device()) {
   Shape shape({static_cast<int64_t>(data.size())});
-  Array result(shape, dtype_of<T>(), ins::CPUPlace());
-  T *dst = result.data<T>();
-  std::copy(data.begin(), data.end(), dst);
-  return result.to(place);
+  return detail::to_array_from_vector(data, shape, place);
 }
 
 /**
@@ -84,15 +140,10 @@ Array to_array(const std::vector<T> &data, DType dtype,
   Shape shape({static_cast<int64_t>(data.size())});
 
   if (dtype_of<T>() == dtype) {
-    Array result(shape, dtype, ins::CPUPlace());
-    T *dst = result.data<T>();
-    std::copy(data.begin(), data.end(), dst);
-    return result.to(place);
-  } else {
-    // Create source array and convert
-    Array src = to_array(data, place); // auto-deduced dtype
-    return src.to(dtype).to(place);
+    return detail::to_array_from_vector(data, shape, place);
   }
+  Array src = detail::to_array_from_vector(data, shape, ins::CPUPlace());
+  return src.to(dtype).to(place);
 }
 
 /**
@@ -111,10 +162,7 @@ Array to_array(std::initializer_list<T> data,
 template <typename T>
 Array to_array(const T *data, const Shape &shape,
                const Place &place = get_device()) {
-  Array result(shape, dtype_of<T>(), ins::CPUPlace());
-  T *dst = result.data<T>();
-  std::memcpy(dst, data, shape.numel() * sizeof(T));
-  return result.to(place);
+  return detail::to_array_from_host(data, shape.numel(), shape, place);
 }
 
 /**
@@ -124,14 +172,11 @@ template <typename T>
 Array to_array(const T *data, const Shape &shape, DType dtype,
                const Place &place = get_device()) {
   if (dtype_of<T>() == dtype) {
-    Array result(shape, dtype, ins::CPUPlace());
-    T *dst = result.data<T>();
-    std::memcpy(dst, data, shape.numel() * sizeof(T));
-    return result.to(place);
-  } else {
-    Array src = to_array(data, shape, ins::CPUPlace()); // auto-deduced dtype
-    return src.to(dtype).to(place);
+    return detail::to_array_from_host(data, shape.numel(), shape, place);
   }
+  Array src =
+      detail::to_array_from_host(data, shape.numel(), shape, ins::CPUPlace());
+  return src.to(dtype).to(place);
 }
 
 /**
@@ -140,12 +185,7 @@ Array to_array(const T *data, const Shape &shape, DType dtype,
 template <typename T>
 Array to_array(const std::vector<T> &data, const Shape &shape,
                const Place &place = get_device()) {
-  INS_CHECK(shape.numel() == static_cast<int64_t>(data.size()),
-            "to_array: shape.numel() must equal data.size()");
-  Array result(shape, dtype_of<T>(), ins::CPUPlace());
-  T *dst = result.data<T>();
-  std::copy(data.begin(), data.end(), dst);
-  return result.to(place);
+  return detail::to_array_from_vector(data, shape, place);
 }
 
 /**
@@ -154,18 +194,11 @@ Array to_array(const std::vector<T> &data, const Shape &shape,
 template <typename T>
 Array to_array(const std::vector<T> &data, const Shape &shape, DType dtype,
                const Place &place = get_device()) {
-  INS_CHECK(shape.numel() == static_cast<int64_t>(data.size()),
-            "to_array: shape.numel() must equal data.size()");
-
   if (dtype_of<T>() == dtype) {
-    Array result(shape, dtype, ins::CPUPlace());
-    T *dst = result.data<T>();
-    std::copy(data.begin(), data.end(), dst);
-    return result.to(place);
-  } else {
-    Array src = to_array(data, shape, place);
-    return src.to(dtype).to(place);
+    return detail::to_array_from_vector(data, shape, place);
   }
+  Array src = detail::to_array_from_vector(data, shape, ins::CPUPlace());
+  return src.to(dtype).to(place);
 }
 
 /**

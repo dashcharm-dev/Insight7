@@ -43,6 +43,10 @@ public:
   Array(const Shape &shape, DType dtype = DType::F32,
         const Place &place = ins::get_device());
 
+  /// Create a new array without initializing its storage
+  static Array empty(const Shape &shape, DType dtype = DType::F32,
+                     const Place &place = ins::get_device());
+
   /**
    * @brief Construct an Array from an existing InsightArray layout.
    *
@@ -342,6 +346,9 @@ public:
   bool all() const;
 
 private:
+  Array(const Shape &shape, DType dtype, const Place &place,
+        bool initialize_storage);
+
   InsightArray layout_;
   Shape shape_;
   Place place_;

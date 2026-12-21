@@ -137,6 +137,64 @@ TEST_F(MemoryTestCPU, ConcurrentCopiesAndViewsKeepStorageAlive) {
 
 // ========== C API ==========
 
+TEST_F(MemoryTestCPU, MemoryPoolReusesFreedBlocks) {
+  const ins::Place place = ins::CPUPlace(0);
+  ins::clear_memory_pool(ins::DeviceKind::CPU, 0);
+
+  void *first = place.allocate(4096);
+  ASSERT_NE(first, nullptr);
+  place.deallocate(first, 4096);
+
+  ins::MemoryPoolStats after_free =
+      ins::memory_pool_stats(ins::DeviceKind::CPU, 0);
+  EXPECT_EQ(after_free.allocation_count, 1u);
+  EXPECT_EQ(after_free.reuse_count, 0u);
+  EXPECT_EQ(after_free.cached_blocks, 1u);
+  EXPECT_EQ(after_free.cached_bytes, 4096u);
+  EXPECT_EQ(after_free.peak_cached_bytes, 4096u);
+
+  void *second = place.allocate(4096);
+  EXPECT_EQ(second, first);
+  ins::MemoryPoolStats after_reuse =
+      ins::memory_pool_stats(ins::DeviceKind::CPU, 0);
+  EXPECT_EQ(after_reuse.allocation_count, 1u);
+  EXPECT_EQ(after_reuse.reuse_count, 1u);
+  EXPECT_EQ(after_reuse.cached_blocks, 0u);
+  EXPECT_EQ(after_reuse.cached_bytes, 0u);
+
+  place.deallocate(second, 4096);
+  ins::clear_memory_pool(ins::DeviceKind::CPU, 0);
+  ins::MemoryPoolStats after_clear =
+      ins::memory_pool_stats(ins::DeviceKind::CPU, 0);
+  EXPECT_EQ(after_clear.cached_blocks, 0u);
+  EXPECT_EQ(after_clear.cached_bytes, 0u);
+}
+
+TEST_F(MemoryTestCPU, MemoryPoolZeroLimitDisablesCaching) {
+  const ins::Place place = ins::CPUPlace(0);
+  const size_t old_limit = ins::memory_pool_limit_bytes();
+  ins::clear_memory_pool(ins::DeviceKind::CPU, 0);
+  ins::set_memory_pool_limit_bytes(0);
+
+  void *block = place.allocate(2048);
+  place.deallocate(block, 2048);
+  ins::MemoryPoolStats stats = ins::memory_pool_stats(ins::DeviceKind::CPU, 0);
+  EXPECT_EQ(stats.cached_blocks, 0u);
+  EXPECT_EQ(stats.cached_bytes, 0u);
+
+  ins::set_memory_pool_limit_bytes(old_limit);
+  ins::clear_memory_pool(ins::DeviceKind::CPU, 0);
+}
+
+TEST_F(MemoryTestCPU, EmptyArrayKeepsShapeAndMetadata) {
+  ins::Array array = ins::Array::empty(ins::Shape({2, 3}), ins::DType::F64);
+  EXPECT_TRUE(array.defined());
+  EXPECT_EQ(array.shape(), ins::Shape({2, 3}));
+  EXPECT_EQ(array.dtype(), ins::DType::F64);
+  EXPECT_EQ(array.place(), ins::CPUPlace(0));
+  EXPECT_EQ(array.numel(), 6);
+}
+
 TEST_F(MemoryTestCPU, CDeviceMemoryInfoCPU) {
   size_t total = 0, free_mem = 0;
   C_Status status = insight_device_memory_info(0, 0, &total, &free_mem);
