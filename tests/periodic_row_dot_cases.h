@@ -1,0 +1,87 @@
+#pragma once
+#include "insight/ops/creation.h"
+#include "insight/ops/periodic_row_dot.h"
+#include "insight/ops/transpose_upload.h"
+#include <gtest/gtest.h>
+#include <limits>
+
+namespace ins {
+inline void check_periodic_row_dot(const Place &place) {
+  Workspace scratch;
+  EXPECT_ANY_THROW(scratch.take<float>(1));
+  scratch.reset(place, 64);
+  auto *base = scratch.take<uint8_t>(3);
+  auto *aligned = scratch.take<double>(3);
+  EXPECT_EQ(reinterpret_cast<uintptr_t>(aligned) % alignof(double), 0u);
+  EXPECT_EQ(scratch.used_bytes(), 32u);
+  EXPECT_ANY_THROW(scratch.take<double>(5));
+  EXPECT_ANY_THROW(scratch.take<double>(SIZE_MAX));
+  scratch.reset(place, 32);
+  EXPECT_EQ(scratch.take<uint8_t>(1), base);
+  EXPECT_EQ(scratch.capacity_bytes(), 64u);
+  EXPECT_EQ(scratch.take<float>(0), nullptr);
+  PeriodicRowDot<double> op;
+  auto m = to_array(std::vector<double>{1, 2, 3, 4, 5, 6}, Shape({2, 3}),
+                    DType::F64, place);
+  EXPECT_TRUE(op(m, {}, {}).empty());
+  EXPECT_ANY_THROW(op(m, {0}, {1, 2}));
+  EXPECT_EQ(op(m, {0}, {1, 1, 1}), std::vector<double>{6});
+  auto result = op(m,
+                   {-.25, 2.5, 1, std::numeric_limits<double>::quiet_NaN(),
+                    std::numeric_limits<double>::infinity(), -1e-30},
+                   std::vector<double>(18, 1));
+  EXPECT_EQ(result, (std::vector<double>{8.25, 10.5, 15, 0, 0, 6}));
+  EXPECT_EQ(op(m, {0.5}, {1, 0, 0}), std::vector<double>{2.5});
+  RowDotBatch<double> packed(3);
+  EXPECT_ANY_THROW(packed.repeat(0));
+  const double w[] = {2, 3};
+  EXPECT_ANY_THROW(packed.append(0, 2, w, 2));
+  packed.append(0, 1, w, 2);
+  packed.repeat(1);
+  RowDotBatch<double> more(3);
+  more.append(0.5, 0, w, 1);
+  more.append(0, 3, nullptr, 0);
+  packed.extend(more);
+  EXPECT_EQ(packed.weight_count(), 3u);
+  EXPECT_EQ(op(m, packed), (std::vector<double>{13, 28, 5, 0}));
+  packed.clear();
+  packed.append(0, 0, nullptr, 0);
+  EXPECT_EQ(op(m, packed), std::vector<double>{0});
+  EXPECT_ANY_THROW(op(m, RowDotBatch<double>(4)));
+  PeriodicRowDot<float> single;
+  EXPECT_ANY_THROW(single(m, {0}, {1, 2, 3}));
+  for (int64_t width : {1, 31, 128, 129, 1000, 1003}) {
+    std::vector<float> data(width * 2), weights(width * 3);
+    for (size_t i = 0; i < data.size(); ++i)
+      data[i] = static_cast<float>(i % 13) * 0.01f;
+    for (size_t i = 0; i < weights.size(); ++i)
+      weights[i] = static_cast<float>(i % 7) * 0.125f;
+    auto mat = to_array(data, Shape({2, width}), DType::F32, place);
+    auto values = single(mat, {0, 0.5, 1}, weights);
+    for (int i = 0; i < 3; ++i) {
+      double expected = 0;
+      for (int64_t j = 0; j < width; ++j)
+        expected += ((1 - i * 0.5) * data[j] + i * 0.5 * data[width + j]) *
+                    weights[i * width + j];
+      EXPECT_NEAR(values[i], expected, 1e-4);
+    }
+  }
+}
+
+inline void check_transpose_upload(const Place &place) {
+  EXPECT_ANY_THROW(transpose_upload(std::vector<double>{1}, 2, 1, place));
+  // Cross tile boundaries and the 8 MiB staging boundary.
+  constexpr int64_t rows = 65, cols = 16133;
+  std::vector<double> src(rows * cols);
+  for (size_t i = 0; i < src.size(); ++i)
+    src[i] = static_cast<double>(i);
+  auto out = transpose_upload(src, rows, cols, place).to(CPUPlace());
+  ASSERT_EQ(out.shape().dim(0), cols);
+  ASSERT_EQ(out.shape().dim(1), rows);
+  const auto *data = out.data<double>();
+  for (int64_t i = 0; i < rows; ++i)
+    for (int64_t j = 0; j < cols; ++j)
+      if (data[j * rows + i] != src[i * cols + j])
+        FAIL() << "mismatch at (" << i << ", " << j << ")";
+}
+} // namespace ins

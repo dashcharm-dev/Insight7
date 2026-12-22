@@ -1,4 +1,5 @@
 // tests/cuda/test_indexing.cpp
+#include "../../periodic_row_dot_cases.h"
 #include "insight/ops/indexing.h"
 #include <cstdint>
 #include <gtest/gtest.h>
@@ -592,4 +593,13 @@ TEST_F(IndexingTestGPU, InterpScalar) {
 TEST_F(IndexingTestGPU, InterpUnsortedXp) {
   if (active_gpu_backend_name() == "ixuca")
     GTEST_SKIP() << "IXUCA: no native FP64";
+}
+
+TEST_F(IndexingTestGPU, PeriodicRowDot) {
+  if (active_gpu_backend_name() != "cuda")
+    GTEST_SKIP() << "PeriodicRowDot requires CUDA";
+  check_periodic_row_dot(GPUPlace(0));
+}
+TEST_F(IndexingTestGPU, TransposeUpload) {
+  check_transpose_upload(GPUPlace(0));
 }

@@ -80,16 +80,15 @@ class TestLfilter:
     """IIR/FIR filter — tests 7-9."""
 
     def test_lfilter_fir_basic(self):
-        b = ins.from_numpy(np.array([1.0, 1.0], dtype=np.float64))
-        a = ins.from_numpy(np.array([1.0], dtype=np.float64))
-        x = ins.from_numpy(np.array([1, 0, 0, 0, 0], dtype=np.float64))
+        gpu = ins.GPUPlace(0)
+        b = ins.from_numpy(np.array([1.0, 1.0], dtype=np.float64)).to(gpu)
+        a = ins.from_numpy(np.array([1.0], dtype=np.float64)).to(gpu)
+        x = ins.from_numpy(np.array([1, 0, 0, 0, 0], dtype=np.float64)).to(gpu)
         y = ins.signal.lfilter(b, a, x)
-        assert y.numel == 6
-        d = y.numpy()
-        assert abs(d[0] - 1.0) < 1e-10
-        assert abs(d[1] - 1.0) < 1e-10
-        for i in range(2, 6):
-            assert abs(d[i]) < 1e-10
+        assert y.numel == x.numel
+        np.testing.assert_allclose(
+            y.to(ins.CPUPlace()).numpy(), [1, 1, 0, 0, 0], atol=1e-10
+        )
 
     def test_lfilter_fir_moving_avg(self):
         b = ins.from_numpy(np.array([1 / 3, 1 / 3, 1 / 3], dtype=np.float64))

@@ -1,4 +1,5 @@
 // tests/test_indexing.cpp
+#include "../../periodic_row_dot_cases.h"
 #include "insight/ops/indexing.h"
 #include <cstdint>
 #include <gtest/gtest.h>
@@ -824,3 +825,6 @@ TEST_F(IndexingTest, ViewReshapeUpdatesKernelVisibleLayout) {
   EXPECT_EQ(v.layout_ptr()->strides[0], 2);
   EXPECT_EQ(v.layout_ptr()->strides[1], 1);
 }
+
+TEST_F(IndexingTest, PeriodicRowDot) { check_periodic_row_dot(CPUPlace()); }
+TEST_F(IndexingTest, TransposeUpload) { check_transpose_upload(CPUPlace()); }

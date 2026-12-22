@@ -60,6 +60,14 @@ template <typename F> static auto jl_guard(F &&body) -> decltype(body()) {
   return R();
 }
 
+// Helper: reverse dims for Julia column-major → Insight row-major
+static std::vector<int64_t> julia_to_insight_dims(const int64_t *dims,
+                                                  int32_t ndim) {
+  std::vector<int64_t> rdims(dims, dims + ndim);
+  std::reverse(rdims.begin(), rdims.end());
+  return rdims;
+}
+
 extern "C" {
 
 // Message of the last exception caught at the ccall boundary ("" if none).
@@ -185,16 +193,7 @@ int32_t insight_jl_gpu_count() {
 // Array lifecycle
 // ============================================================================
 
-// Create a new array. Returns heap-allocated Array*. Caller must free with
-// Helper: reverse dims for Julia column-major → Insight row-major
-static std::vector<int64_t> julia_to_insight_dims(const int64_t *dims,
-                                                  int32_t ndim) {
-  std::vector<int64_t> rdims(dims, dims + ndim);
-  std::reverse(rdims.begin(), rdims.end());
-  return rdims;
-}
-
-// insight_jl_array_free().
+// Free the returned Array with insight_jl_array_free().
 Array *insight_jl_zeros(const int64_t *dims, int32_t ndim, int32_t dtype,
                         int32_t device_type) {
   Shape shape(julia_to_insight_dims(dims, ndim));
@@ -224,21 +223,26 @@ Array *insight_jl_full(const int64_t *dims, int32_t ndim, double fill_value,
 // layout.
 Array *insight_jl_from_data(const void *data, const int64_t *dims, int32_t ndim,
                             int32_t dtype, int32_t device_type) {
-  Shape shape(julia_to_insight_dims(dims, ndim));
-  DType dt = static_cast<DType>(dtype);
-  Place place = device_type == 1 ? GPUPlace(0) : CPUPlace();
-  Array *arr = new Array(shape, dt, CPUPlace());
-  std::memcpy(arr->data(), data, shape.numel() * dtype_size(dt));
-  if (device_type == 1) {
-    *arr = arr->to(GPUPlace(0));
-  }
-  return arr;
+  return jl_guard([&] {
+    Shape shape(julia_to_insight_dims(dims, ndim));
+    DType dt = static_cast<DType>(dtype);
+    Place place = device_type == 1 ? GPUPlace(0) : CPUPlace();
+    auto arr = Array::empty(shape, dt, place);
+    if (arr.nbytes()) {
+      place.copy_from_host(arr.data(), data, arr.nbytes());
+    }
+    return new Array(std::move(arr));
+  });
 }
 
 // Copy array data to a Julia-owned buffer (must be contiguous, CPU).
 void insight_jl_to_data(const Array *arr, void *dst) {
-  Array cpu = arr->contiguous().to(CPUPlace());
-  std::memcpy(dst, cpu.data(), cpu.nbytes());
+  return jl_guard([&] {
+    const Array dense = arr->contiguous();
+    if (dense.nbytes()) {
+      dense.place().copy_to_host(dst, dense.data(), dense.nbytes());
+    }
+  });
 }
 
 // Get a single element by flat index (for extract_targets optimization)
@@ -752,26 +756,30 @@ Array *insight_jl_fm_demod(const Array *x, int32_t axis) {
 // Returns number of extrema found; caller provides output buffer for indices
 int64_t insight_jl_argrelmax(const Array *data, int32_t axis, int32_t order,
                              int64_t *out_indices) {
-  auto result = signal::argrelmax(*data, axis, order, "clip");
-  if (result.empty())
-    return 0;
-  int64_t n = result[0].numel();
-  const int64_t *src = result[0].data<int64_t>();
-  for (int64_t i = 0; i < n; ++i)
-    out_indices[i] = src[i];
-  return n;
+  return jl_guard([&] {
+    auto result = signal::argrelmax(*data, axis, order, "clip");
+    if (result.empty())
+      return int64_t{0};
+    int64_t n = result[0].numel();
+    const Array indices = result[0].to(CPUPlace(), DType::I64).contiguous();
+    if (n > 0)
+      std::memcpy(out_indices, indices.data(), indices.nbytes());
+    return n;
+  });
 }
 
 int64_t insight_jl_argrelmin(const Array *data, int32_t axis, int32_t order,
                              int64_t *out_indices) {
-  auto result = signal::argrelmin(*data, axis, order, "clip");
-  if (result.empty())
-    return 0;
-  int64_t n = result[0].numel();
-  const int64_t *src = result[0].data<int64_t>();
-  for (int64_t i = 0; i < n; ++i)
-    out_indices[i] = src[i];
-  return n;
+  return jl_guard([&] {
+    auto result = signal::argrelmin(*data, axis, order, "clip");
+    if (result.empty())
+      return int64_t{0};
+    int64_t n = result[0].numel();
+    const Array indices = result[0].to(CPUPlace(), DType::I64).contiguous();
+    if (n > 0)
+      std::memcpy(out_indices, indices.data(), indices.nbytes());
+    return n;
+  });
 }
 
 // ============================================================================
@@ -954,13 +962,15 @@ Array *insight_jl_cast(const Array *x, int32_t dtype) {
   }
 }
 
-Array *insight_jl_to_device(const Array *x, int32_t device_type) {
-  try {
-    Place place = device_type == 1 ? GPUPlace(0) : CPUPlace();
+Array *insight_jl_to_place(const Array *x, int32_t device_type, int32_t id) {
+  return jl_guard([&] {
+    Place place = device_type == 1 ? GPUPlace(id) : CPUPlace();
     return new Array(x->to(place));
-  } catch (...) {
-    return nullptr;
-  }
+  });
+}
+
+Array *insight_jl_to_device(const Array *x, int32_t device_type) {
+  return insight_jl_to_place(x, device_type, 0);
 }
 
 // ============================================================================

@@ -1,0 +1,166 @@
+#pragma once
+#include "insight/c_api/kernel.h"
+#include "insight/c_api/periodic_row_dot.h"
+#include "insight/core/workspace.h"
+#include <type_traits>
+#include <vector>
+
+namespace ins {
+/// Contiguous intervals of nonzero weights, with optional reuse of the
+/// previous interval. Omitted columns make no contribution to the dot product.
+template <class T> class RowDotBatch {
+  template <class> friend class PeriodicRowDot;
+  std::vector<InsightRowInterval> rows_;
+  std::vector<T> weights_;
+  size_t width_;
+
+public:
+  explicit RowDotBatch(size_t width) : width_(width) {
+    INS_CHECK(width > 0 && width <= UINT32_MAX, "RowDotBatch: width ", width,
+              " outside [1, 4294967295]");
+  }
+  size_t size() const { return rows_.size(); }
+  size_t width() const { return width_; }
+  size_t weight_count() const { return weights_.size(); }
+  void clear() {
+    rows_.clear();
+    weights_.clear();
+  }
+  void reserve(size_t rows, size_t values) {
+    rows_.reserve(rows);
+    weights_.reserve(values);
+  }
+  void append(double position, size_t first, const T *values, size_t count) {
+    INS_CHECK(first <= width_ && count <= width_ - first,
+              "RowDotBatch: interval starting at ", first, " with ", count,
+              " columns exceeds width ", width_);
+    INS_CHECK(values || !count, "RowDotBatch: missing weights for ", count,
+              " columns");
+    const auto offset = weights_.size();
+    if (count)
+      weights_.insert(weights_.end(), values, values + count);
+    rows_.push_back({position, offset, static_cast<uint32_t>(first),
+                     static_cast<uint32_t>(count)});
+  }
+  void repeat(double position) {
+    INS_CHECK(!rows_.empty(),
+              "RowDotBatch: append a row before repeating its weights");
+    auto row = rows_.back();
+    row.position = position;
+    rows_.push_back(row);
+  }
+  void extend(const RowDotBatch &other) {
+    INS_CHECK(this != &other, "RowDotBatch: cannot append a batch to itself");
+    INS_CHECK(width_ == other.width_, "RowDotBatch: got width ", other.width_,
+              ", expected ", width_);
+    const auto offset = weights_.size();
+    weights_.insert(weights_.end(), other.weights_.begin(),
+                    other.weights_.end());
+    for (auto row : other.rows_) {
+      row.offset += offset;
+      rows_.push_back(row);
+    }
+  }
+};
+
+/// Synchronous host batch against a resident, contiguous [rows, cols] matrix.
+/// Wrap positions modulo rows, interpolate adjacent rows, then dot each
+/// interpolated row with its own weights. Nonfinite positions produce zero.
+/// Reuse one workspace per concurrent caller. GPU capacity grows on demand.
+template <class T> class PeriodicRowDot {
+  static_assert(std::is_same_v<T, double> || std::is_same_v<T, float>);
+  Workspace scratch_;
+
+public:
+  PeriodicRowDot() = default;
+  PeriodicRowDot(const PeriodicRowDot &) = delete;
+  PeriodicRowDot &operator=(const PeriodicRowDot &) = delete;
+
+  std::vector<T> operator()(const Array &matrix,
+                            const std::vector<double> &positions,
+                            const std::vector<T> &weights) {
+    return run(matrix, positions.data(), nullptr, positions.size(), weights, 0);
+  }
+  std::vector<T> operator()(const Array &matrix, const RowDotBatch<T> &batch) {
+    return run(matrix, nullptr, batch.rows_.data(), batch.size(),
+               batch.weights_, batch.width());
+  }
+
+private:
+  std::vector<T> run(const Array &matrix, const double *positions,
+                     const InsightRowInterval *intervals, size_t n,
+                     const std::vector<T> &weights, size_t width) {
+    constexpr auto type = dtype_of<T>();
+    INS_CHECK(matrix.defined(), "periodic_row_dot: provide a defined matrix");
+    INS_CHECK(matrix.dtype() == type, "periodic_row_dot: got matrix dtype ",
+              dtype_name(matrix.dtype()), ", expected ", dtype_name(type));
+    INS_CHECK(matrix.shape().ndim() == 2,
+              "periodic_row_dot: expected a contiguous 2D matrix, got ",
+              matrix.shape().ndim(), " dimensions");
+    INS_CHECK(matrix.is_contiguous(),
+              "periodic_row_dot: use matrix.contiguous() before sampling a "
+              "strided view");
+    const auto rows = matrix.shape().dim(0), cols = matrix.shape().dim(1);
+    INS_CHECK(rows > 0 && cols > 0,
+              "periodic_row_dot: expected positive dimensions, got ", rows, "x",
+              cols);
+    if (width) {
+      INS_CHECK(width == static_cast<size_t>(cols),
+                "periodic_row_dot: batch width ", width, ", expected ", cols);
+    } else {
+      INS_CHECK(weights.size() / cols == n && weights.size() % cols == 0,
+                "periodic_row_dot: got ", weights.size(), " weights, expected ",
+                n, " rows of ", cols);
+    }
+    if (!n)
+      return {};
+    const auto place = matrix.place();
+    constexpr auto name = "periodic_row_dot";
+    auto kernel = insight_find_kernel(name, static_cast<int32_t>(place.kind()),
+                                      static_cast<int32_t>(type));
+    INS_CHECK(kernel, "periodic_row_dot: no ", dtype_name(type), " kernel on ",
+              place.to_string(), ", load the CPU or CUDA backend");
+    std::vector<T> result(n);
+    InsightPeriodicRows batch{matrix.data(),          positions, intervals,
+                              weights.data(),         rows,      cols,
+                              static_cast<int64_t>(n)};
+    T *output = result.data();
+    if (!place.is_cpu()) {
+      place.set_current();
+      const size_t row_bytes =
+          intervals ? sizeof(InsightRowInterval) : sizeof(double);
+      const size_t weight_bytes = weights.size() * sizeof(T);
+      const size_t limit = static_cast<size_t>(INT64_MAX);
+      INS_CHECK(weight_bytes <= limit &&
+                    n <= (limit - weight_bytes) / (row_bytes + sizeof(T)),
+                "periodic_row_dot: split batch of ", n,
+                " rows into smaller batches");
+      scratch_.reset(place, weight_bytes + n * (row_bytes + sizeof(T)));
+      if (intervals) {
+        auto *device_rows = scratch_.take<InsightRowInterval>(n);
+        place.copy_from_host(device_rows, intervals, n * row_bytes);
+        batch.intervals = device_rows;
+      } else {
+        auto *device_positions = scratch_.take<double>(n);
+        place.copy_from_host(device_positions, positions, n * row_bytes);
+        batch.positions = device_positions;
+      }
+      auto *device_weights = scratch_.take<T>(weights.size());
+      place.copy_from_host(device_weights, weights.data(), weight_bytes);
+      batch.weights = device_weights;
+      output = scratch_.take<T>(n);
+    }
+    // This kernel takes a host descriptor, so dispatch directly without Array
+    // metadata conversion or a fallback that would misinterpret device
+    // pointers.
+    void *inputs[] = {&batch, nullptr};
+    void *outputs[] = {output, nullptr};
+    const auto status = kernel(inputs, outputs);
+    INS_CHECK(status == C_SUCCESS, "periodic_row_dot failed on ",
+              place.to_string(), ": ", place.get_last_error());
+    if (!place.is_cpu())
+      place.copy_to_host(result.data(), output, n * sizeof(T));
+    return result;
+  }
+};
+} // namespace ins

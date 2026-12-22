@@ -1,0 +1,61 @@
+# Periodic row sampling on CPU and CUDA
+
+Use `ins::PeriodicRowDot<T>` for repeated batches against a contiguous matrix.
+The matrix lives on the target device. Positions and weights are host vectors.
+The call returns a host vector and completes the transfer before returning.
+Use `double` or `float` for the matrix and weights. Positions always use
+`double` to preserve the interpolation fraction for large row indices.
+
+For each position, the operator wraps by the row count, linearly interpolates
+between adjacent rows (including the last and first), then takes a dot product
+with that sample's weights. A nonfinite position produces zero. Parallel
+reduction can change the last few bits compared with serial accumulation.
+
+```cpp
+#include "insight/init.h"
+#include "insight/ops/creation.h"
+#include "insight/ops/periodic_row_dot.h"
+
+ins::init();
+auto place = ins::CPUPlace(); // or ins::GPUPlace(0)
+auto matrix = ins::to_array(std::vector<double>{1, 2, 3, 4, 5, 6},
+                            ins::Shape({2, 3}), ins::DType::F64, place);
+ins::PeriodicRowDot<double> sample;
+auto dense = sample(matrix, {0, 1}, {0, 2, 3, 0, 2, 3}); // {13, 28}
+
+ins::RowDotBatch<double> batch(3);
+const double weights[] = {2, 3};
+batch.append(0, 1, weights, 2); // position, first column, weights, count
+batch.repeat(1);               // new position, same weights
+auto packed = sample(matrix, batch); // {13, 28}
+batch.clear(); // retain vector capacity for the next batch
+```
+
+Omitted columns make no contribution. An empty interval gives zero.
+`append` copies its weights, and `repeat` adds only a row descriptor.
+`extend` combines batches of equal width. Use one sampler per concurrent
+caller. Reusing the sampler retains its largest device buffer. Each CUDA call
+uploads the positions or descriptors and the stored weights, launches one
+kernel and copies the results back. CPU calls read host inputs directly.
+
+## Transposed uploads
+
+`ins::transpose_upload(source, rows, cols, place)` in
+`insight/ops/transpose_upload.h` materializes a contiguous
+`[cols, rows]` array from a row-major host vector. On CPU the tiles go directly
+to the destination. Device uploads use a host buffer of up to 8 MiB or one
+output row, whichever is larger.
+
+## Reusing scratch storage
+
+`ins::Workspace` in `insight/core/workspace.h` manages one allocation.
+Call `reset(place, bytes)` at the beginning of each batch and
+`take<T>(count)` for each typed slice. Include alignment padding in the byte
+budget. A larger request or a change of device can replace the allocation.
+Complete all work using the returned pointers before reset or destruction.
+The workspace does not synchronize streams.
+
+The global memory pool groups requests from 4 KiB to 16 MiB into size
+classes. Cache statistics and limits count physical bytes, including
+rounding. Lowering the limit immediately releases cached blocks, starting
+with the largest blocks on each device.

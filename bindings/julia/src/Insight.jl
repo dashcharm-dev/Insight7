@@ -584,14 +584,12 @@ function from_data(data::AbstractArray{T}, dtype_val::Int32=Int32(-1),
                              dt == DTypeValues.C32 ? Complex{Float32} :
                              dt == DTypeValues.C64 ? Complex{Float64} : Float32
     target_type = _julia_type(actual_dtype)
-    converted = T === target_type ? data : convert(Array{target_type}, data)
+    converted = data isa Array{target_type} ? data : Array{target_type}(data)
     dims = collect(Int64, size(converted))
     ptr = ccall((:insight_jl_from_data, LIB_INSIGHT), Ptr{Cvoid},
                 (Ptr{Cvoid}, Ptr{Int64}, Int32, Int32, Int32),
-                pointer(converted), dims, Int32(length(dims)), actual_dtype, device)
-    arr = InsightArray(ptr)
-    finalizer(_free, arr)
-    return arr
+                converted, dims, Int32(length(dims)), actual_dtype, device)
+    return _wrap_ptr(ptr, "from_data")
 end
 
 function to_array(arr::InsightArray)::Array
@@ -628,6 +626,7 @@ function to_array(arr::InsightArray)::Array
     end
     ccall((:insight_jl_to_data, LIB_INSIGHT), Cvoid,
           (Ptr{Cvoid}, Ptr{Cvoid}), arr, dst)
+    isempty(_last_error()) || _fail("to_array")
     return Base.reshape(dst, Tuple(shape(arr)))
 end
 
@@ -1673,16 +1672,19 @@ end
 
 Transfer array to a different device. device_type: 0=CPU, 1=GPU.
 """
-function to(x::InsightArray, device_type::Int)::InsightArray
-    ptr = ccall((:insight_jl_to_device, LIB_INSIGHT), Ptr{Cvoid},
-                (Ptr{Cvoid}, Int32), x, Int32(device_type))
-    if ptr == C_NULL
-        error("Insight: device transfer failed (GPU backend not available?)")
-    end
-    arr = InsightArray(ptr)
-    finalizer(_free, arr)
-    return arr
+to(x::InsightArray, device_type::Int) = to(x, (Int32(device_type), Int32(0)))
+
+function to(x::InsightArray, place::Tuple{Int32,Int32})::InsightArray
+    kind, id = place
+    (place == CPUPlace() || (kind == 1 && id >= 0)) ||
+        throw(ArgumentError("expected CPUPlace() or GPUPlace(id) with a nonnegative id"))
+    ptr = ccall((:insight_jl_to_place, LIB_INSIGHT), Ptr{Cvoid},
+                (Ptr{Cvoid}, Int32, Int32), x, kind, id)
+    target = kind == 1 ? "gpu:$id" : "cpu:0"
+    return _wrap_ptr(ptr, "transfer to $target")
 end
+
+to_array(x::InsightArray, place::Tuple{Int32,Int32}) = to(x, place)
 
 """
     negative(x::InsightArray) -> InsightArray

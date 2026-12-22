@@ -11,6 +11,7 @@ function argrelmax(data::InsightArray; axis::Int=1, order::Int=1)::Vector{Int64}
     n = ccall((:insight_jl_argrelmax, LIB_INSIGHT), Int64,
               (Ptr{Cvoid}, Int32, Int32, Ptr{Int64}),
               data, Int32(_julia_axis(data, axis)), Int32(order), out)
+    isempty(_last_error()) || _fail("argrelmax")
     return out[1:n]
 end
 
@@ -24,5 +25,6 @@ function argrelmin(data::InsightArray; axis::Int=1, order::Int=1)::Vector{Int64}
     n = ccall((:insight_jl_argrelmin, LIB_INSIGHT), Int64,
               (Ptr{Cvoid}, Int32, Int32, Ptr{Int64}),
               data, Int32(_julia_axis(data, axis)), Int32(order), out)
+    isempty(_last_error()) || _fail("argrelmin")
     return out[1:n]
 end
