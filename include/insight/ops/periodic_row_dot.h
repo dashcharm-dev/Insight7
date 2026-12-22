@@ -1,8 +1,11 @@
 #pragma once
 #include "insight/c_api/kernel.h"
 #include "insight/c_api/periodic_row_dot.h"
+#include "insight/core/profiler.h"
 #include "insight/core/workspace.h"
 #include <algorithm>
+#include <chrono>
+#include <optional>
 #include <type_traits>
 #include <vector>
 
@@ -14,6 +17,7 @@ template <class T> class RowDotBatch {
   std::vector<InsightRowInterval> rows_;
   std::vector<T> weights_;
   size_t width_;
+  size_t max_width_ = 0;
 
 public:
   explicit RowDotBatch(size_t width) : width_(width) {
@@ -24,6 +28,7 @@ public:
   size_t width() const { return width_; }
   size_t weight_count() const { return weights_.size(); }
   void clear() {
+    max_width_ = 0;
     rows_.clear();
     weights_.clear();
   }
@@ -42,6 +47,7 @@ public:
       weights_.insert(weights_.end(), values, values + count);
     rows_.push_back({position, offset, static_cast<uint32_t>(first),
                      static_cast<uint32_t>(count)});
+    max_width_ = (std::max)(max_width_, count);
   }
   void repeat(double position) {
     INS_CHECK(!rows_.empty(),
@@ -57,11 +63,26 @@ public:
     const auto offset = weights_.size();
     weights_.insert(weights_.end(), other.weights_.begin(),
                     other.weights_.end());
+    max_width_ = (std::max)(max_width_, other.max_width_);
     for (auto row : other.rows_) {
       row.offset += offset;
       rows_.push_back(row);
     }
   }
+};
+
+/// One successful call. Device kernel time overlaps dispatch_and_wait_ms.
+struct RowDotProfile {
+  size_t samples = 0;
+  size_t max_width = 0;
+  size_t active_weights = 0;
+  size_t stored_weights = 0;
+  size_t upload_bytes = 0;
+  size_t download_bytes = 0;
+  double upload_ms = 0;
+  double dispatch_and_wait_ms = 0;
+  double download_ms = 0;
+  double device_kernel_ms = 0;
 };
 
 /// Synchronous host batch against a resident, contiguous [rows, cols] matrix.
@@ -79,18 +100,20 @@ public:
 
   std::vector<T> operator()(const Array &matrix,
                             const std::vector<double> &positions,
-                            const std::vector<T> &weights) {
-    return run(matrix, positions.data(), nullptr, positions.size(), weights, 0);
+                            const std::vector<T> &weights,
+                            RowDotProfile *profile = nullptr) {
+    return run(matrix, positions.data(), positions.size(), weights, nullptr,
+               profile);
   }
-  std::vector<T> operator()(const Array &matrix, const RowDotBatch<T> &batch) {
-    return run(matrix, nullptr, batch.rows_.data(), batch.size(),
-               batch.weights_, batch.width());
+  std::vector<T> operator()(const Array &matrix, const RowDotBatch<T> &batch,
+                            RowDotProfile *profile = nullptr) {
+    return run(matrix, nullptr, batch.size(), batch.weights_, &batch, profile);
   }
 
 private:
-  std::vector<T> run(const Array &matrix, const double *positions,
-                     const InsightRowInterval *intervals, size_t n,
-                     const std::vector<T> &weights, size_t width) {
+  std::vector<T> run(const Array &matrix, const double *positions, size_t n,
+                     const std::vector<T> &weights,
+                     const RowDotBatch<T> *packed, RowDotProfile *profile) {
     constexpr auto type = dtype_of<T>();
     INS_CHECK(matrix.defined(), "periodic_row_dot: provide a defined matrix");
     INS_CHECK(matrix.dtype() == type, "periodic_row_dot: got matrix dtype ",
@@ -105,7 +128,8 @@ private:
     INS_CHECK(rows > 0 && cols > 0,
               "periodic_row_dot: expected positive dimensions, got ", rows, "x",
               cols);
-    if (width) {
+    if (packed) {
+      const auto width = packed->width();
       INS_CHECK(width == static_cast<size_t>(cols),
                 "periodic_row_dot: batch width ", width, ", expected ", cols);
     } else {
@@ -113,9 +137,15 @@ private:
                 "periodic_row_dot: got ", weights.size(), " weights, expected ",
                 n, " rows of ", cols);
     }
-    if (!n)
+    if (!n) {
+      if (profile)
+        *profile = {};
       return {};
+    }
     const auto place = matrix.place();
+    const auto *intervals = packed ? packed->rows_.data() : nullptr;
+    const auto max_width =
+        packed ? packed->max_width_ : static_cast<size_t>(cols);
     const auto lookup = [&](const char *name) {
       return insight_find_kernel(name, static_cast<int32_t>(place.kind()),
                                  static_cast<int32_t>(type));
@@ -123,15 +153,9 @@ private:
     // Packed intervals may be much shorter than the matrix row. A single
     // warp can handle each short interval without a block-wide barrier.
     InsightKernel kernel = nullptr;
-    if (!place.is_cpu()) {
-      static constexpr int64_t narrow_limit = 512;
-      if (cols <= narrow_limit ||
-          (intervals &&
-           std::all_of(intervals, intervals + n, [](const auto &row) {
-             return row.count <= narrow_limit;
-           })))
-        kernel = lookup("periodic_row_dot_narrow");
-    }
+    constexpr size_t narrow_limit = 512;
+    if (!place.is_cpu() && max_width <= narrow_limit)
+      kernel = lookup("periodic_row_dot_narrow");
     if (!kernel)
       kernel = lookup("periodic_row_dot");
     INS_CHECK(kernel, "periodic_row_dot: no ", dtype_name(type), " kernel on ",
@@ -140,6 +164,10 @@ private:
     InsightPeriodicRows batch{matrix.data(),          positions, intervals,
                               weights.data(),         rows,      cols,
                               static_cast<int64_t>(n)};
+    using Clock = std::chrono::steady_clock;
+    using Milliseconds = std::chrono::duration<double, std::milli>;
+    Clock::time_point upload_start, dispatch_start, download_start;
+    std::optional<Timer> timer;
     T *output = result.data();
     if (!place.is_cpu()) {
       place.set_current();
@@ -152,6 +180,10 @@ private:
                 "periodic_row_dot: split batch of ", n,
                 " rows into smaller batches");
       scratch_.reset(place, weight_bytes + n * (row_bytes + sizeof(T)));
+      if (profile) {
+        timer.emplace(place);
+        upload_start = Clock::now();
+      }
       if (intervals) {
         auto *device_rows = scratch_.take<InsightRowInterval>(n);
         place.copy_from_host(device_rows, intervals, n * row_bytes);
@@ -171,11 +203,47 @@ private:
     // pointers.
     void *inputs[] = {&batch, nullptr};
     void *outputs[] = {output, nullptr};
+    if (profile) {
+      dispatch_start = Clock::now();
+      if (timer)
+        timer->start();
+    }
     const auto status = kernel(inputs, outputs);
     INS_CHECK(status == C_SUCCESS, "periodic_row_dot failed on ",
               place.to_string(), ": ", place.get_last_error());
+    if (profile) {
+      if (timer)
+        timer->stop();
+      download_start = Clock::now();
+    }
     if (!place.is_cpu())
       place.copy_to_host(result.data(), output, n * sizeof(T));
+    if (profile) {
+      const auto finish = Clock::now();
+      RowDotProfile stats;
+      stats.samples = n;
+      stats.max_width = max_width;
+      stats.stored_weights = weights.size();
+      stats.dispatch_and_wait_ms =
+          Milliseconds(download_start - dispatch_start).count();
+      if (timer) {
+        stats.upload_ms = Milliseconds(dispatch_start - upload_start).count();
+        stats.device_kernel_ms = timer->elapsed_ms();
+        stats.download_ms = Milliseconds(finish - download_start).count();
+        stats.upload_bytes =
+            n * (intervals ? sizeof(*intervals) : sizeof(*positions)) +
+            weights.size() * sizeof(T);
+        stats.download_bytes = n * sizeof(T);
+      }
+      if (intervals) {
+        for (size_t i = 0; i < n; ++i) {
+          stats.active_weights += intervals[i].count;
+        }
+      } else {
+        stats.active_weights = weights.size();
+      }
+      *profile = stats;
+    }
     return result;
   }
 };

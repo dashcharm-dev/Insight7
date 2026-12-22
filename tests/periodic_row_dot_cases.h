@@ -44,7 +44,24 @@ inline void check_periodic_row_dot(const Place &place) {
   packed.extend(more);
   EXPECT_EQ(packed.weight_count(), 3u);
   EXPECT_EQ(op(m, packed), (std::vector<double>{13, 28, 5, 0}));
+  RowDotProfile profile;
+  EXPECT_EQ(op(m, packed, &profile), (std::vector<double>{13, 28, 5, 0}));
+  EXPECT_EQ(profile.samples, 4u);
+  EXPECT_EQ(profile.max_width, 2u);
+  EXPECT_EQ(profile.active_weights, 5u);
+  EXPECT_EQ(profile.stored_weights, 3u);
+  EXPECT_EQ(profile.upload_bytes,
+            place.is_cpu()
+                ? 0u
+                : 4 * sizeof(InsightRowInterval) + 3 * sizeof(double));
+  EXPECT_EQ(profile.download_bytes, place.is_cpu() ? 0u : 4 * sizeof(double));
+  EXPECT_EQ(op(m, {0}, {1, 1, 1}, &profile), std::vector<double>{6});
+  EXPECT_EQ(profile.max_width, 3u);
+  EXPECT_EQ(profile.active_weights, 3u);
   packed.clear();
+  EXPECT_TRUE(op(m, packed, &profile).empty());
+  EXPECT_EQ(profile.samples, 0u);
+  EXPECT_EQ(profile.upload_bytes, 0u);
   packed.append(0, 0, nullptr, 0);
   EXPECT_EQ(op(m, packed), std::vector<double>{0});
   EXPECT_ANY_THROW(op(m, RowDotBatch<double>(4)));
@@ -56,13 +73,17 @@ inline void check_periodic_row_dot(const Place &place) {
   RowDotBatch<double> batch(515);
   for (size_t count : {512, 513, 31}) {
     batch.clear();
-    batch.append(0.5, 1, ones.data(), count);
+    RowDotBatch<double> source(515);
+    source.append(0.5, 1, ones.data(), count);
+    batch.extend(source);
     batch.repeat(-0.25);
     batch.repeat(std::numeric_limits<double>::infinity());
     batch.append(1, 0, nullptr, 0);
     batch.append(0, 2, ones.data(), 7);
     const double sum = static_cast<double>(count);
-    EXPECT_EQ(op(wide, batch), (std::vector<double>{sum, sum, 0, 0, 7}));
+    EXPECT_EQ(op(wide, batch, &profile),
+              (std::vector<double>{sum, sum, 0, 0, 7}));
+    EXPECT_EQ(profile.max_width, count);
   }
   PeriodicRowDot<float> single;
   EXPECT_ANY_THROW(single(m, {0}, {1, 2, 3}));

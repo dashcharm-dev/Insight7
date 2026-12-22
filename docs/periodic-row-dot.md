@@ -46,11 +46,33 @@ portable implementation.
 
 CUDA uses one warp per sample when every active interval has at most 512
 columns. For dense inputs the active width is the matrix width. For packed
-inputs the dispatcher checks interval lengths, so a short span in a wide
+inputs the batch tracks its longest interval as it grows, so a short span in a wide
 matrix still takes the warp path. If any interval exceeds the limit, the
 entire batch uses one 128-thread block per sample. Backends without the narrow
 kernel use the original kernel. The threshold was measured on a Quadro P620
 and may need tuning on other devices.
+
+## Profiling a batch
+
+Pass a caller-owned profile to measure one successful call. Both dense and
+packed inputs accept the optional last argument.
+
+```cpp
+ins::RowDotProfile profile;
+auto samples = sample(matrix, batch, &profile);
+```
+
+The record is replaced on each call, including empty batches. `active_weights`
+counts repeated intervals once per sample, while `stored_weights` counts the
+values actually stored. `max_width` is the largest interval in the batch.
+
+Host timings cover input copies, kernel dispatch through completion, and
+output copies. They exclude validation, workspace allocation and profile
+collection. GPU profiling inserts a synchronizing device timer around the
+kernel. Its `device_kernel_ms` overlaps `dispatch_and_wait_ms` and should not
+be added to the host times. CPU calls report zero transfer bytes, transfer
+times and device time. Omit the profile to avoid timer events and extra
+synchronization during throughput measurements.
 
 ## Transposed uploads
 
