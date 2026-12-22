@@ -48,6 +48,22 @@ inline void check_periodic_row_dot(const Place &place) {
   packed.append(0, 0, nullptr, 0);
   EXPECT_EQ(op(m, packed), std::vector<double>{0});
   EXPECT_ANY_THROW(op(m, RowDotBatch<double>(4)));
+  // Partial warp groups, unaligned intervals, and a change of reduction
+  // strategy on the same sampler and matrix.
+  auto wide = to_array(std::vector<double>(2 * 515, 1.0), Shape({2, 515}),
+                       DType::F64, place);
+  std::vector<double> ones(513, 1);
+  RowDotBatch<double> batch(515);
+  for (size_t count : {512, 513, 31}) {
+    batch.clear();
+    batch.append(0.5, 1, ones.data(), count);
+    batch.repeat(-0.25);
+    batch.repeat(std::numeric_limits<double>::infinity());
+    batch.append(1, 0, nullptr, 0);
+    batch.append(0, 2, ones.data(), 7);
+    const double sum = static_cast<double>(count);
+    EXPECT_EQ(op(wide, batch), (std::vector<double>{sum, sum, 0, 0, 7}));
+  }
   PeriodicRowDot<float> single;
   EXPECT_ANY_THROW(single(m, {0}, {1, 2, 3}));
   for (int64_t width : {1, 31, 128, 129, 1000, 1003}) {

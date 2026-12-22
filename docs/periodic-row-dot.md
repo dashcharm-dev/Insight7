@@ -38,6 +38,20 @@ caller. Reusing the sampler retains its largest device buffer. Each CUDA call
 uploads the positions or descriptors and the stored weights, launches one
 kernel and copies the results back. CPU calls read host inputs directly.
 
+## Reduction strategy
+
+On x86 with SSE2, the CPU kernel processes four columns at a time with
+unaligned loads. It keeps the same four accumulators and scalar tail as the
+portable implementation.
+
+CUDA uses one warp per sample when every active interval has at most 512
+columns. For dense inputs the active width is the matrix width. For packed
+inputs the dispatcher checks interval lengths, so a short span in a wide
+matrix still takes the warp path. If any interval exceeds the limit, the
+entire batch uses one 128-thread block per sample. Backends without the narrow
+kernel use the original kernel. The threshold was measured on a Quadro P620
+and may need tuning on other devices.
+
 ## Transposed uploads
 
 `ins::transpose_upload(source, rows, cols, place)` in

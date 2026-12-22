@@ -2,6 +2,7 @@
 #include "insight/c_api/kernel.h"
 #include "insight/c_api/periodic_row_dot.h"
 #include "insight/core/workspace.h"
+#include <algorithm>
 #include <type_traits>
 #include <vector>
 
@@ -115,9 +116,24 @@ private:
     if (!n)
       return {};
     const auto place = matrix.place();
-    constexpr auto name = "periodic_row_dot";
-    auto kernel = insight_find_kernel(name, static_cast<int32_t>(place.kind()),
-                                      static_cast<int32_t>(type));
+    const auto lookup = [&](const char *name) {
+      return insight_find_kernel(name, static_cast<int32_t>(place.kind()),
+                                 static_cast<int32_t>(type));
+    };
+    // Packed intervals may be much shorter than the matrix row. A single
+    // warp can handle each short interval without a block-wide barrier.
+    InsightKernel kernel = nullptr;
+    if (!place.is_cpu()) {
+      static constexpr int64_t narrow_limit = 512;
+      if (cols <= narrow_limit ||
+          (intervals &&
+           std::all_of(intervals, intervals + n, [](const auto &row) {
+             return row.count <= narrow_limit;
+           })))
+        kernel = lookup("periodic_row_dot_narrow");
+    }
+    if (!kernel)
+      kernel = lookup("periodic_row_dot");
     INS_CHECK(kernel, "periodic_row_dot: no ", dtype_name(type), " kernel on ",
               place.to_string(), ", load the CPU or CUDA backend");
     std::vector<T> result(n);
