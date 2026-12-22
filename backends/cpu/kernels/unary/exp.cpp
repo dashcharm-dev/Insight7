@@ -1,6 +1,7 @@
 // backends/cpu/kernels/unary/exp.cpp
 #include "common.h"
 #include <cmath>
+#include <complex>
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,6 +28,14 @@ C_Status exp_kernel_cpu(void **inputs, void **outputs) {
   case INSIGHT_DTYPE_F64:
     UNARY_KERNEL_LOOP(double, [](double v) { return std::exp(v); });
     break;
+  case INSIGHT_DTYPE_C32:
+    UNARY_KERNEL_LOOP(std::complex<float>,
+                      [](std::complex<float> v) { return std::exp(v); });
+    break;
+  case INSIGHT_DTYPE_C64:
+    UNARY_KERNEL_LOOP(std::complex<double>,
+                      [](std::complex<double> v) { return std::exp(v); });
+    break;
   case INSIGHT_DTYPE_F16:
     UNARY_HALF_LOOP(uint16_t, insight::f16_to_f32, insight::f32_to_f16,
                     [](float v) { return std::exp(v); });
@@ -37,7 +46,7 @@ C_Status exp_kernel_cpu(void **inputs, void **outputs) {
     break;
 
   default:
-    cpu_set_last_error("exp: only float32 and float64 supported");
+    cpu_set_last_error("exp: expected a floating-point or complex input");
     return C_FAILED;
   }
 
@@ -52,3 +61,5 @@ REGISTER_CPU_KERNEL(exp, INSIGHT_DTYPE_F32, exp_kernel_cpu);
 REGISTER_CPU_KERNEL(exp, INSIGHT_DTYPE_F64, exp_kernel_cpu);
 REGISTER_CPU_KERNEL(exp, INSIGHT_DTYPE_F16, exp_kernel_cpu);
 REGISTER_CPU_KERNEL(exp, INSIGHT_DTYPE_BF16, exp_kernel_cpu);
+REGISTER_CPU_KERNEL(exp, INSIGHT_DTYPE_C32, exp_kernel_cpu);
+REGISTER_CPU_KERNEL(exp, INSIGHT_DTYPE_C64, exp_kernel_cpu);

@@ -21,6 +21,12 @@ end
 ins.set_device(ins.GPUPlace(0))
 
 describe("Signal Acoustics CUDA Tests", function()
+  local ins
+  setup(function()
+    ins = require("insight")
+    ins.set_device(ins.GPUPlace(0))
+  end)
+
   it("mel2hz", function()
     local hz = ins.signal.mel2hz(1000.0)
     assert.is_not_nil(hz)

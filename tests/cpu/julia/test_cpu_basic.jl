@@ -220,21 +220,32 @@ w = Insight.signal.hann(16)
 check("hann", Insight.numel(w) == 16)
 
 # ============================================================================
-# GPU not available: must throw
+# Device transfers and selection
 # ============================================================================
 a = Insight.ones(Int64[3], Insight.float32)
-try
-    Insight.to(a, 1)  # GPUPlace(0) = 1
-    check("gpu_throws_without_backend", false)
-catch
-    check("gpu_throws_without_backend", true)
-end
-
-try
-    Insight.set_device(1)  # GPUPlace(0) = 1
-    check("set_device_gpu_throws", false)
-catch
-    check("set_device_gpu_throws", true)
+if Insight.gpu_count() > 0
+    gpu = Insight.GPUPlace(0)
+    host = Insight.to(Insight.to(a, gpu), Insight.CPUPlace())
+    check("gpu_roundtrip", Insight.item(host, 0) == 1.0)
+    try
+        Insight.set_device(gpu)
+        check("set_device_gpu", Insight.get_device() == gpu)
+    finally
+        Insight.set_device(Insight.CPUPlace())
+    end
+else
+    try
+        Insight.to(a, Insight.GPUPlace(0))
+        check("gpu_throws_without_backend", false)
+    catch
+        check("gpu_throws_without_backend", true)
+    end
+    try
+        Insight.set_device(Insight.GPUPlace(0))
+        check("set_device_gpu_throws", false)
+    catch
+        check("set_device_gpu_throws", true)
+    end
 end
 
 # ============================================================================

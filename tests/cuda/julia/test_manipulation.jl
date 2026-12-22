@@ -5,7 +5,7 @@
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "bindings", "julia"))
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "build", "bindings", "julia"))
 
-using Insight
+import Insight
 
 try
     Insight.load_backend("gpu")

@@ -71,7 +71,7 @@ result = Insight.argrelmin(data_gpu, order=1)
 check("argrelmin_no_valleys", length(result) == 0)
 
 # argrelmax sine
-sine_data = [sin(4 * pi * i / 100) for i in 0:99]
+sine_data = [sin(4 * pi * (i + 0.25) / 100) for i in 0:99]
 data = Insight.from_data(sine_data)
 data_gpu = Insight.to_array(data, Insight.GPUPlace(0))
 result = Insight.argrelmax(data_gpu, order=1)

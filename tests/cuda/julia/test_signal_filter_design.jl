@@ -5,7 +5,7 @@
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "bindings", "julia"))
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "build", "bindings", "julia"))
 
-using Insight
+import Insight
 
 # Try GPU
 try
@@ -72,7 +72,7 @@ check("firwin_lowpass_numel", Insight.numel(h) == 11)
 sym_ok = true
 for i in 0:4
     if !approx(Insight.item(h, i), Insight.item(h, 10 - i))
-        sym_ok = false; break
+        global sym_ok = false; break
     end
 end
 check("firwin_lowpass_sym", sym_ok)

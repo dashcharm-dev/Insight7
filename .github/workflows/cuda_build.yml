@@ -149,12 +149,11 @@ jobs:
             exit 1
           fi
 
-      - name: Build CUDA backend and CUDA test target
+      - name: Build CUDA backend and both test targets
         run: |
           cd build
           cmake --build . -j$(nproc) \
-            --target insight_cuda_backend \
-            --target insight_tests_cuda
+            --target insight_cuda_backend insight_tests_cuda insight_tests_cpu
 
       - name: Verify build artifacts
         run: |
@@ -169,8 +168,13 @@ jobs:
             echo "::error::insight_tests_cuda was not produced — CUDA test sources were not compiled"
             exit 1
           fi
-          ls -la "$cuda_lib" "$cuda_tests"
-          echo "CUDA backend and CUDA test binary compiled successfully (not executed — no GPU on this runner)."
+          cpu_tests=$(find build -name 'insight_tests_cpu' -type f -print -quit)
+          if [ -z "$cpu_tests" ]; then
+            echo "::error::insight_tests_cpu missing from CUDA build"
+            exit 1
+          fi
+          ls -la "$cuda_lib" "$cuda_tests" "$cpu_tests"
+          echo "CUDA backend and CPU/GPU tests compiled successfully (not executed — no GPU on this runner)."
 
       - name: ccache statistics
         run: ccache -s

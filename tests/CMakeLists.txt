@@ -12,7 +12,7 @@ if(NOT INSIGHT_LUA_CODEGEN_INTERPRETER)
         "${CMAKE_CURRENT_SOURCE_DIR}/cpu/cpp/test_codegen.cpp")
 endif()
 
-add_executable(insight_tests_cpu ${CPU_TEST_SOURCES})
+add_executable(insight_tests_cpu cpu_main.cpp ${CPU_TEST_SOURCES})
 if(INSIGHT_WITH_CUDA)
     add_executable(insight_tests_cuda ${CUDA_TEST_SOURCES})
 endif()
@@ -20,7 +20,7 @@ endif()
 target_link_libraries(insight_tests_cpu
     insight_core
     insight_cpu_backend
-    GTest::gtest_main
+    GTest::gtest
 )
 
 target_include_directories(insight_tests_cpu
@@ -64,6 +64,9 @@ function(copy_all_backend_dlls TARGET_NAME)
     endif()
     if(INSIGHT_WITH_CUDA AND INSIGHT_DYNAMIC_GPU_BACKEND)
         copy_backend_dll(${TARGET_NAME} insight_cuda_backend)
+    endif()
+    if(INSIGHT_WITH_ROCM AND INSIGHT_DYNAMIC_GPU_BACKEND)
+        copy_backend_dll(${TARGET_NAME} insight_rocm_backend)
     endif()
     if(INSIGHT_WITH_IXUCA AND INSIGHT_DYNAMIC_GPU_BACKEND)
         copy_backend_dll(${TARGET_NAME} insight_ixuca_backend)
@@ -150,6 +153,14 @@ endif()
 # ========== 自动发现并注册测试 ==========
 include(GoogleTest)
 gtest_discover_tests(insight_tests_cpu)
+foreach(backend IN ITEMS cuda rocm ixuca sdaa)
+    if(TARGET insight_${backend}_backend)
+        add_dependencies(insight_tests_cpu insight_${backend}_backend)
+        add_test(NAME CPUWithGPU.${backend} COMMAND insight_tests_cpu --with-gpu ${backend})
+        set_tests_properties(CPUWithGPU.${backend} PROPERTIES RUN_SERIAL TRUE)
+    endif()
+endforeach()
+
 if(INSIGHT_WITH_CUDA)
     gtest_discover_tests(insight_tests_cuda
         PROPERTIES ENVIRONMENT "INSIGHT_GPU_BACKEND=cuda")

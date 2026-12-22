@@ -21,37 +21,48 @@ end
 ins.set_device(ins.GPUPlace(0))
 
 describe("Signal Demod CUDA Tests", function()
-  -- Helper: build a simple FM signal
+  local ins
+  setup(function()
+    ins = require("insight")
+    ins.set_device(ins.GPUPlace(0))
+  end)
+
+  -- Helper: build a complex FM signal
   local function make_fm(n, fs, fc, fm, dev)
-    local t = {}
+    local re_t = {}
+    local im_t = {}
     local phase = 0
     local dt = 1.0 / fs
     for i = 0, n - 1 do
       local message = math.sin(2 * math.pi * fm * i * dt)
       phase = phase + 2 * math.pi * (fc + dev * message) * dt
-      t[i + 1] = math.cos(phase)
+      re_t[i + 1] = math.cos(phase)
+      im_t[i + 1] = math.sin(phase)
     end
-    return ins.from_table(t):to(ins.GPUPlace(0))
+    local re = ins.from_table(re_t)
+    local im = ins.from_table(im_t)
+    return ins.to_complex(re, im)
   end
 
   it("fm_demod", function()
     local x = make_fm(512, 256.0, 20.0, 2.0, 5.0)
-    local result = ins.signal.fm_demod(x, 256.0)
+    local result = ins.signal.fm_demod(x)
     assert.is_not_nil(result)
     assert.is_true(result.numel > 0)
   end)
 
   it("fm_demod_output_length", function()
     local x = make_fm(256, 256.0, 20.0, 2.0, 5.0)
-    local result = ins.signal.fm_demod(x, 256.0)
+    local result = ins.signal.fm_demod(x)
     assert.is_not_nil(result)
-    assert.are.equal(256, result.numel)
+    -- fm_demod uses diff, so output is 1 shorter along axis
+    assert.are.equal(255, result.numel)
   end)
 
   it("fm_demod_short_signal", function()
     local x = make_fm(128, 256.0, 10.0, 1.0, 3.0)
-    local result = ins.signal.fm_demod(x, 256.0)
+    local result = ins.signal.fm_demod(x)
     assert.is_not_nil(result)
-    assert.are.equal(128, result.numel)
+    assert.are.equal(127, result.numel)
   end)
 end)

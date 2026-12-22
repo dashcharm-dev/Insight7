@@ -35,6 +35,15 @@ void expect_float_equal(const Array &arr, const std::vector<T> &expected,
 }
 } // namespace
 
+TEST_F(SignalFilteringTestCPU, WienerRectangularWindow) {
+  Array x = reshape(to_array(std::vector<double>{1, 2, 3, 4, 5, 6}), {2, 3});
+  // High noise suppresses the residual, exposing the zero-padded box mean.
+  auto y = signal::wiener(x, {1, 3}, 100.0);
+  expect_float_equal<double>(y, {1, 2, 5.0 / 3, 3, 5, 11.0 / 3});
+  auto z = signal::wiener(x, {3, 1}, 100.0);
+  expect_float_equal<double>(z, {5.0 / 3, 7.0 / 3, 3, 5.0 / 3, 7.0 / 3, 3});
+}
+
 // ========== hilbert ==========
 
 TEST_F(SignalFilteringTestCPU, HilbertBasic) {

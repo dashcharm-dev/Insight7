@@ -76,7 +76,7 @@ check("stft", Insight.numel(result.f) > 0 && Insight.numel(result.t) > 0 && Insi
 events = Insight.from_data([0.0, 1.0, 2.0, 3.0])
 events_gpu = Insight.to_array(events, Insight.GPUPlace(0))
 result = Insight.vectorstrength(events_gpu, 1.0)
-check("vectorstrength", result.strength >= 0.0 && result.phase >= 0.0)
+check("vectorstrength", isapprox(result.strength, 1.0; atol=1e-12) && isapprox(result.phase, 0.0; atol=1e-12))
 
 # welch with custom params
 x = make_sine(10.0, 256.0, 2048)

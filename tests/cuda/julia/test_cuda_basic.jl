@@ -5,7 +5,7 @@
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "bindings", "julia"))
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "build", "bindings", "julia"))
 
-using Insight
+import Insight
 
 # Try GPU
 try
@@ -50,7 +50,7 @@ a = Insight.eye(3)
 a_gpu = Insight.to_array(a, Insight.GPUPlace(0))
 check("eye", Insight.numel(a_gpu) == 9)
 
-a = Insight.arange(10, Insight.float32)
+a = Insight.arange(0.0, 10.0, 1.0, Insight.float32)
 a_gpu = Insight.to_array(a, Insight.GPUPlace(0))
 check("arange", Insight.numel(a_gpu) == 10)
 
@@ -162,7 +162,7 @@ check("logical_and", Insight.numel(c) == 3)
 # ============================================================================
 println("=== Manipulation ===")
 
-a = Insight.to_array(Insight.arange(6, Insight.float64), Insight.GPUPlace(0))
+a = Insight.to_array(Insight.arange(0.0, 6.0, 1.0, Insight.float64), Insight.GPUPlace(0))
 b = Insight.reshape(a, [2, 3])
 check("reshape", Insight.numel(b) == 6)
 

@@ -21,6 +21,23 @@ end
 ins.set_device(ins.GPUPlace(0))
 
 describe("Signal Estimation CUDA Tests", function()
+  local ins
+  setup(function()
+    ins = require("insight")
+    ins.set_device(ins.GPUPlace(0))
+  end)
+
+  -- Helper: wrap 2D table into 3D (points=1) unsqueezed array
+  local function mat2d(tbl)
+    return ins.from_table(tbl):unsqueeze(1)
+  end
+
+  -- Helper: wrap 1D table into 3D [1, n, 1] array
+  local function vec3d(tbl)
+    local a = ins.from_table(tbl)
+    return a:reshape({ 1, #tbl, 1 })
+  end
+
   it("kalman_filter_constructor", function()
     local kf = ins.signal.KalmanFilter(2, 1)
     assert.is_not_nil(kf)
@@ -44,7 +61,7 @@ describe("Signal Estimation CUDA Tests", function()
 
   it("kalman_filter_set_F", function()
     local kf = ins.signal.KalmanFilter(2, 1)
-    local F = ins.from_table({ { 1.0, 1.0 }, { 0.0, 1.0 } })
+    local F = mat2d({ { 1.0, 1.0 }, { 0.0, 1.0 } })
     kf.F = F
     assert.is_not_nil(kf.F)
     assert.are.equal(4, kf.F.numel)
@@ -52,7 +69,7 @@ describe("Signal Estimation CUDA Tests", function()
 
   it("kalman_filter_set_H", function()
     local kf = ins.signal.KalmanFilter(2, 1)
-    local H = ins.from_table({ { 1.0, 0.0 } })
+    local H = mat2d({ { 1.0, 0.0 } })
     kf.H = H
     assert.is_not_nil(kf.H)
     assert.are.equal(2, kf.H.numel)
@@ -60,29 +77,37 @@ describe("Signal Estimation CUDA Tests", function()
 
   it("kalman_filter_predict", function()
     local kf = ins.signal.KalmanFilter(2, 1)
-    kf.F = ins.from_table({ { 1.0, 1.0 }, { 0.0, 1.0 } })
-    kf.H = ins.from_table({ { 1.0, 0.0 } })
+    kf.F = mat2d({ { 1.0, 1.0 }, { 0.0, 1.0 } })
+    kf.H = mat2d({ { 1.0, 0.0 } })
     kf:predict()
     assert.is_not_nil(kf.x)
   end)
 
   it("kalman_filter_update", function()
     local kf = ins.signal.KalmanFilter(2, 1)
-    kf.F = ins.from_table({ { 1.0, 1.0 }, { 0.0, 1.0 } })
-    kf.H = ins.from_table({ { 1.0, 0.0 } })
+    kf.F = mat2d({ { 1.0, 1.0 }, { 0.0, 1.0 } })
+    kf.H = mat2d({ { 1.0, 0.0 } })
+    -- Set initial covariance and noise matrices
+    kf.P = mat2d({ { 1.0, 0.0 }, { 0.0, 1.0 } })
+    kf.R = mat2d({ { 1.0 } })
+    kf.Q = mat2d({ { 0.1, 0.0 }, { 0.0, 0.1 } })
     kf:predict()
-    local z = ins.from_table({ 1.0 })
+    local z = vec3d({ 1.0 })
     kf:update(z)
     assert.is_not_nil(kf.x)
   end)
 
   it("kalman_filter_predict_update_cycle", function()
     local kf = ins.signal.KalmanFilter(2, 1)
-    kf.F = ins.from_table({ { 1.0, 1.0 }, { 0.0, 1.0 } })
-    kf.H = ins.from_table({ { 1.0, 0.0 } })
+    kf.F = mat2d({ { 1.0, 1.0 }, { 0.0, 1.0 } })
+    kf.H = mat2d({ { 1.0, 0.0 } })
+    -- Set non-zero initial covariance to avoid singular matrix in update
+    kf.P = mat2d({ { 1.0, 0.0 }, { 0.0, 1.0 } })
+    kf.R = mat2d({ { 1.0 } })
+    kf.Q = mat2d({ { 0.1, 0.0 }, { 0.0, 0.1 } })
     for _ = 1, 5 do
       kf:predict()
-      kf:update(ins.from_table({ 1.0 }))
+      kf:update(vec3d({ 1.0 }))
     end
     assert.is_not_nil(kf.x)
     assert.are.equal(2, kf.x.numel)

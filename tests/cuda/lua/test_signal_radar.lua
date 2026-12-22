@@ -33,7 +33,7 @@ describe("Signal Radar CUDA Tests", function()
       sig_t[i] = 0.0
     end
     local tpl = ins.from_table(tpl_t):to(ins.GPUPlace(0))
-    local sig = ins.from_table(sig_t):to(ins.GPUPlace(0))
+    local sig = ins.from_table({ sig_t }):to(ins.GPUPlace(0))
     local result = ins.signal.pulse_compression(sig, tpl)
     assert.is_not_nil(result)
     assert.is_true(result.numel > 0)
@@ -55,14 +55,14 @@ describe("Signal Radar CUDA Tests", function()
   end)
 
   it("cfar_alpha", function()
-    local alpha = ins.signal.cfar_alpha(20, 1e-3)
+    local alpha = ins.signal.cfar_alpha(1e-3, 20)
     assert.is_not_nil(alpha)
     assert.is_true(alpha > 0)
   end)
 
   it("cfar_alpha_different_pfa", function()
-    local alpha1 = ins.signal.cfar_alpha(20, 1e-2)
-    local alpha2 = ins.signal.cfar_alpha(20, 1e-6)
+    local alpha1 = ins.signal.cfar_alpha(1e-2, 20)
+    local alpha2 = ins.signal.cfar_alpha(1e-6, 20)
     assert.is_true(alpha1 < alpha2)
   end)
 
@@ -74,9 +74,10 @@ describe("Signal Radar CUDA Tests", function()
     t[30] = 10.0
     t[70] = 10.0
     local data = ins.from_table(t):to(ins.GPUPlace(0))
-    local result = ins.signal.ca_cfar(data, 10, 2, 1e-2)
+    local result = ins.signal.ca_cfar(data, { 2 }, { 10 }, 1e-2)
     assert.is_not_nil(result)
-    assert.are.equal(100, result.numel)
+    assert.are.equal(100, result[1].numel)
+    assert.are.equal(100, result[2].numel)
   end)
 
   it("mvdr", function()

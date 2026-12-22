@@ -5,7 +5,7 @@
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "bindings", "julia"))
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "build", "bindings", "julia"))
 
-using Insight
+import Insight
 
 # Try GPU
 try
@@ -72,11 +72,11 @@ abs_c = Insight.abs(c)
 check("complex_abs", Insight.numel(abs_c) == 3)
 
 # complex conj
-conj_c = Insight.conj(c)
+conj_c = Insight.conj_fn(c)
 check("complex_conj", Insight.numel(conj_c) == 3)
 
 # complex angle
-angle_c = Insight.angle(c)
+angle_c = Insight.angle_fn(c)
 check("complex_angle", Insight.numel(angle_c) == 3)
 
 # complex add

@@ -47,7 +47,7 @@ check("dot", Insight.numel(d) == 1)
 
 # outer
 o = Insight.outer(a1, b1)
-check("outer", Insight.numel(o) == 6)
+check("outer", Insight.numel(o) == 9)
 
 # norm
 v = Insight.to_array(Insight.from_data([3.0, 4.0]), Insight.GPUPlace(0))
@@ -142,7 +142,7 @@ end
 # lstsq
 try
     a7 = Insight.to_array(Insight.from_data([1.0, 1.0, 1.0, 2.0, 1.0, 3.0]), Insight.GPUPlace(0))
-    a7 = Insight.reshape(a7, [3, 2])
+    a7 = Insight.reshape(a7, [2, 3])
     b7 = Insight.to_array(Insight.from_data([1.0, 2.0, 2.0]), Insight.GPUPlace(0))
     local x = Insight.lstsq(a7, b7)
     check("lstsq", Insight.numel(x) == 2)

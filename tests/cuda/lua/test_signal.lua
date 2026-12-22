@@ -17,6 +17,7 @@ describe("Signal CUDA Tests", function()
   local ins
   setup(function()
     ins = require("insight")
+    ins.set_device(ins.GPUPlace(0))
   end)
 
   -- ========================================================================
@@ -49,7 +50,7 @@ describe("Signal CUDA Tests", function()
       { 0.0, 1.5707963267948966, 3.141592653589793, 4.71238898038469 },
       { 0.1, 1.5707963267948966, 3.2, 3.3 },
     })
-    local u = ins.unwrap(a, 1)
+    local u = ins.unwrap(a, 2)
     assert.is_not_nil(u)
     assert.are.equal(8, u.numel)
   end)
@@ -59,7 +60,7 @@ describe("Signal CUDA Tests", function()
       { 0.0, 1.5707963267948966, 3.141592653589793, 4.71238898038469 },
       { 0.1, 1.5707963267948966, 3.2, 3.3 },
     })
-    local u = ins.unwrap(a, 0)
+    local u = ins.unwrap(a, 1)
     assert.is_not_nil(u)
     assert.are.equal(8, u.numel)
   end)
@@ -81,13 +82,13 @@ describe("Signal CUDA Tests", function()
     assert.is_not_nil(y)
     assert.are.equal(6, y.numel)
     -- sinc(0) = 1
-    assert.near(1.0, ins.item(y, 0), 1e-5)
+    assert.near(1.0, y:get(0), 1e-5)
     -- sinc(1) = 0
-    assert.near(0.0, ins.item(y, 1), 1e-5)
+    assert.near(0.0, y:get(1), 1e-5)
     -- sinc(2) = 0
-    assert.near(0.0, ins.item(y, 2), 1e-5)
+    assert.near(0.0, y:get(2), 1e-5)
     -- sinc(0.5) = 2/pi ≈ 0.6366
-    assert.near(0.6366198, ins.item(y, 5), 1e-5)
+    assert.near(0.6366198, y:get(5), 1e-5)
   end)
 
   it("sinc_size1", function()
@@ -95,7 +96,7 @@ describe("Signal CUDA Tests", function()
     local y = ins.sinc(a)
     assert.is_not_nil(y)
     assert.are.equal(1, y.numel)
-    assert.near(1.0, ins.item(y, 0), 1e-5)
+    assert.near(1.0, y:get(0), 1e-5)
   end)
 
   -- ========================================================================
@@ -109,10 +110,10 @@ describe("Signal CUDA Tests", function()
     assert.is_not_nil(c)
     assert.are.equal(4, c.numel)
     -- [1, 3, 5, 3]
-    assert.near(1.0, ins.item(c, 0), 1e-5)
-    assert.near(3.0, ins.item(c, 1), 1e-5)
-    assert.near(5.0, ins.item(c, 2), 1e-5)
-    assert.near(3.0, ins.item(c, 3), 1e-5)
+    assert.near(1.0, c:get(0), 1e-5)
+    assert.near(3.0, c:get(1), 1e-5)
+    assert.near(5.0, c:get(2), 1e-5)
+    assert.near(3.0, c:get(3), 1e-5)
   end)
 
   it("convolve_same", function()

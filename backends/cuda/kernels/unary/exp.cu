@@ -9,6 +9,7 @@
 #include "insight/c_api/array.h"
 #include <cmath>
 #include <cuda_runtime.h>
+#include <thrust/complex.h>
 
 __global__ void exp_f32_kernel(const float *x, float *out, int64_t n, int ndim,
                                const int64_t *dims, const int64_t *x_strides,
@@ -32,6 +33,20 @@ __global__ void exp_f64_kernel(const double *x, double *out, int64_t n,
     int64_t off_x = x_offset + unary_offset(idx, ndim, dims, x_strides);
     int64_t off_out = out_offset + unary_offset(idx, ndim, dims, out_strides);
     out[off_out] = exp(x[off_x]);
+  }
+}
+
+template <typename T>
+__global__ void
+exp_complex_kernel(const thrust::complex<T> *x, thrust::complex<T> *out,
+                   int64_t n, int ndim, const int64_t *dims,
+                   const int64_t *x_strides, const int64_t *out_strides,
+                   int64_t x_offset, int64_t out_offset) {
+  int64_t idx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (idx < n) {
+    int64_t off_x = x_offset + unary_offset(idx, ndim, dims, x_strides);
+    int64_t off_out = out_offset + unary_offset(idx, ndim, dims, out_strides);
+    out[off_out] = thrust::exp(x[off_x]);
   }
 }
 
@@ -78,6 +93,18 @@ C_Status exp_kernel_gpu(void **inputs, void **outputs) {
         static_cast<const double *>(x->data), static_cast<double *>(out->data),
         n, ndim, d_dims, d_x_strides, d_out_strides, x_offset, out_offset);
     break;
+  case INSIGHT_DTYPE_C64:
+    exp_complex_kernel<<<blocks, threads>>>(
+        static_cast<const thrust::complex<double> *>(x->data),
+        static_cast<thrust::complex<double> *>(out->data), n, ndim, d_dims,
+        d_x_strides, d_out_strides, x_offset, out_offset);
+    break;
+  case INSIGHT_DTYPE_C32:
+    exp_complex_kernel<<<blocks, threads>>>(
+        static_cast<const thrust::complex<float> *>(x->data),
+        static_cast<thrust::complex<float> *>(out->data), n, ndim, d_dims,
+        d_x_strides, d_out_strides, x_offset, out_offset);
+    break;
   default:
     cudaFree(d_dims);
     cudaFree(d_x_strides);
@@ -103,3 +130,5 @@ C_Status exp_kernel_gpu(void **inputs, void **outputs) {
 
 REGISTER_GPU_KERNEL(exp, INSIGHT_DTYPE_F32, exp_kernel_gpu);
 REGISTER_GPU_KERNEL(exp, INSIGHT_DTYPE_F64, exp_kernel_gpu);
+REGISTER_GPU_KERNEL(exp, INSIGHT_DTYPE_C32, exp_kernel_gpu);
+REGISTER_GPU_KERNEL(exp, INSIGHT_DTYPE_C64, exp_kernel_gpu);
