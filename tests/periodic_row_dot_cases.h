@@ -105,6 +105,23 @@ inline void check_periodic_row_dot(const Place &place) {
               (std::vector<double>{sum, sum, 0, 0, 7}));
     EXPECT_EQ(profile.max_width, count);
   }
+  // Cross the SIMD dispatch boundary with unaligned spans and all tail sizes.
+  std::vector<double> data64(82), weights64(35);
+  for (size_t j = 0; j < data64.size(); ++j)
+    data64[j] = static_cast<double>(j % 17) - 8;
+  for (size_t j = 0; j < weights64.size(); ++j)
+    weights64[j] = static_cast<double>(j % 9) - 4;
+  auto mat64 = to_array(data64, Shape({2, 41}), DType::F64, place);
+  RowDotBatch<double> boundaries(41);
+  std::vector<double> expected64;
+  for (size_t count = 31; count <= 35; ++count) {
+    boundaries.append(-0.25, 1, weights64.data(), count);
+    double sum = 0;
+    for (size_t j = 0; j < count; ++j)
+      sum += (0.25 * data64[42 + j] + 0.75 * data64[1 + j]) * weights64[j];
+    expected64.push_back(sum);
+  }
+  EXPECT_EQ(op(mat64, boundaries), expected64);
   PeriodicRowDot<float> single;
   EXPECT_ANY_THROW(single(m, {0}, {1, 2, 3}));
   for (int64_t width : {1, 31, 128, 129, 1000, 1003}) {

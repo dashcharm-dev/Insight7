@@ -47,7 +47,10 @@ kernel and copies the results back. CPU calls read host inputs directly.
 
 On x86 with SSE2, the CPU kernel processes four columns at a time with
 unaligned loads. It keeps the same four accumulators and scalar tail as the
-portable implementation.
+portable implementation. On x86-64 the double-precision kernel checks for AVX
+support at runtime, including operating system support for YMM registers.
+For intervals of at least 32 columns it uses one 256-bit vector per group
+of four doubles when available. Shorter intervals use SSE2.
 
 CUDA uses one warp per sample when every active interval has at most 512
 columns. For dense inputs the active width is the matrix width. For packed
