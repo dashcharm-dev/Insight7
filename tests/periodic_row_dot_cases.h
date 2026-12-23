@@ -63,7 +63,12 @@ inline void check_periodic_row_dot(const Place &place) {
   EXPECT_EQ(profile.samples, 0u);
   EXPECT_EQ(profile.upload_bytes, 0u);
   packed.append(0, 0, nullptr, 0);
-  EXPECT_EQ(op(m, packed), std::vector<double>{0});
+  packed.repeat(1);
+  EXPECT_EQ(op(m, packed, &profile), (std::vector<double>{0, 0}));
+  EXPECT_EQ(profile.samples, 2u);
+  EXPECT_EQ(profile.max_width, 0u);
+  EXPECT_EQ(profile.upload_bytes, 0u);
+  EXPECT_EQ(profile.download_bytes, 0u);
   EXPECT_ANY_THROW(op(m, RowDotBatch<double>(4)));
   RowDotBatch<double> shared(3);
   double changing[] = {2, 3};

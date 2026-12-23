@@ -148,10 +148,13 @@ private:
                 "periodic_row_dot: got ", weights.size(), " weights, expected ",
                 n, " rows of ", cols);
     }
-    if (!n) {
-      if (profile)
+    // Empty intervals contribute zero without touching the resident matrix.
+    if (weights.empty()) {
+      if (profile) {
         *profile = {};
-      return {};
+        profile->samples = n;
+      }
+      return std::vector<T>(n);
     }
     const auto place = matrix.place();
     const auto *intervals = packed ? packed->rows_.data() : nullptr;
