@@ -65,6 +65,26 @@ inline void check_periodic_row_dot(const Place &place) {
   packed.append(0, 0, nullptr, 0);
   EXPECT_EQ(op(m, packed), std::vector<double>{0});
   EXPECT_ANY_THROW(op(m, RowDotBatch<double>(4)));
+  RowDotBatch<double> shared(3);
+  double changing[] = {2, 3};
+  shared.append(0, 1, changing, 2);
+  shared.append(1, 0, w, 2);
+  shared.repeat(0);
+  changing[1] = 4;
+  shared.append(1, 0, changing, 2);
+  EXPECT_EQ(shared.weight_count(), 4u);
+  EXPECT_EQ(op(m, shared, &profile), (std::vector<double>{13, 23, 8, 28}));
+  EXPECT_EQ(profile.active_weights, 8u);
+  EXPECT_EQ(profile.stored_weights, 4u);
+  EXPECT_EQ(profile.upload_bytes,
+            place.is_cpu()
+                ? 0u
+                : 4 * sizeof(InsightRowInterval) + 4 * sizeof(double));
+  shared.clear();
+  const double zero[] = {0.0, -0.0};
+  shared.append(0, 0, zero, 1);
+  shared.append(0, 0, zero + 1, 1);
+  EXPECT_EQ(shared.weight_count(), 2u);
   // Partial warp groups, unaligned intervals, and a change of reduction
   // strategy on the same sampler and matrix.
   auto wide = to_array(std::vector<double>(2 * 515, 1.0), Shape({2, 515}),

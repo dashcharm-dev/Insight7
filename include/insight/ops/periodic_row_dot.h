@@ -5,6 +5,7 @@
 #include "insight/core/workspace.h"
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <optional>
 #include <type_traits>
 #include <vector>
@@ -42,6 +43,16 @@ public:
               " columns exceeds width ", width_);
     INS_CHECK(values || !count, "RowDotBatch: missing weights for ", count,
               " columns");
+    // Compare object representations to preserve signed zeros and NaN payloads.
+    // Only the weight span is shared. Each row keeps its own column and phase.
+    if (count && !rows_.empty() && rows_.back().count == count &&
+        std::memcmp(weights_.data() + rows_.back().offset, values,
+                    count * sizeof(T)) == 0) {
+      rows_.push_back({position, rows_.back().offset,
+                       static_cast<uint32_t>(first),
+                       static_cast<uint32_t>(count)});
+      return;
+    }
     const auto offset = weights_.size();
     if (count)
       weights_.insert(weights_.end(), values, values + count);

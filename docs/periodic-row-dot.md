@@ -31,6 +31,11 @@ auto packed = sample(matrix, batch); // {13, 28}
 batch.clear(); // retain vector capacity for the next batch
 ```
 
+Within a batch, `append` shares storage with the previous row when the
+weight spans have identical lengths and bytes, even at different first
+columns. Signed zeros remain distinct. Use `repeat` to skip the comparison
+when both the column range and weights are known to be unchanged.
+
 Omitted columns make no contribution. An empty interval gives zero.
 `append` copies its weights, and `repeat` adds only a row descriptor.
 `extend` combines batches of equal width. Use one sampler per concurrent
