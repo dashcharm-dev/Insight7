@@ -107,6 +107,20 @@ inline void check_periodic_row_dot(const Place &place) {
 
 inline void check_transpose_upload(const Place &place) {
   EXPECT_ANY_THROW(transpose_upload(std::vector<double>{1}, 2, 1, place));
+  // Exercise partial register tiles on each axis with unaligned strides.
+  for (int64_t height : {1, 3, 4, 5, 33, 35}) {
+    constexpr int64_t width = 39;
+    std::vector<float> input(height * width);
+    for (size_t i = 0; i < input.size(); ++i)
+      input[i] = static_cast<float>(i);
+    const auto result =
+        transpose_upload(input, height, width, place).to(CPUPlace());
+    ASSERT_EQ(result.shape(), Shape({width, height}));
+    const auto *values = result.data<float>();
+    for (int64_t r = 0; r < height; ++r)
+      for (int64_t c = 0; c < width; ++c)
+        ASSERT_EQ(values[c * height + r], input[r * width + c]);
+  }
   // Cross tile boundaries and the 8 MiB staging boundary.
   constexpr int64_t rows = 65, cols = 16133;
   std::vector<double> src(rows * cols);
