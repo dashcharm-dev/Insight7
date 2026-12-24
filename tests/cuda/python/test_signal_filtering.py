@@ -86,9 +86,7 @@ class TestLfilter:
         x = ins.from_numpy(np.array([1, 0, 0, 0, 0], dtype=np.float64)).to(gpu)
         y = ins.signal.lfilter(b, a, x)
         assert y.numel == x.numel
-        np.testing.assert_allclose(
-            y.to(ins.CPUPlace()).numpy(), [1, 1, 0, 0, 0], atol=1e-10
-        )
+        np.testing.assert_allclose(y.to(ins.CPUPlace()).numpy(), [1, 1, 0, 0, 0], atol=1e-10)
 
     def test_lfilter_fir_moving_avg(self):
         b = ins.from_numpy(np.array([1 / 3, 1 / 3, 1 / 3], dtype=np.float64))
