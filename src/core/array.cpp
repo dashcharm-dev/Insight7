@@ -311,15 +311,19 @@ void release_layout_storage(InsightArray &layout, Place &place) {
 Array::Array() { std::memset(&layout_, 0, sizeof(layout_)); }
 
 Array::Array(const Shape &shape, DType dtype, const Place &place)
+    : Array(shape, dtype, place, true) {}
+
+Array::Array(const Shape &shape, DType dtype, const Place &place,
+             bool initialize_storage)
     : shape_(shape), place_(place) {
 
   size_t bytes = shape.numel() * dtype_size(dtype);
   void *data = nullptr;
   if (bytes > 0) {
     data = place_.allocate(bytes);
-    if (data && place_.is_cpu()) {
+    if (data && initialize_storage && place_.is_cpu()) {
       std::memset(data, 0, bytes);
-    } else if (data && place_.is_gpu()) {
+    } else if (data && initialize_storage && place_.is_gpu()) {
       const C_DeviceInterface *iface = place_.device_interface();
       if (iface && iface->device_memory_set) {
         C_Device_st dev;
@@ -336,6 +340,10 @@ Array::Array(const Shape &shape, DType dtype, const Place &place)
                                        : INSIGHT_DEVICE_CPU,
                        place_.device_id());
   compute_strides();
+}
+
+Array Array::empty(const Shape &shape, DType dtype, const Place &place) {
+  return Array(shape, dtype, place, false);
 }
 
 Array::Array(const Array &other)
@@ -1045,7 +1053,7 @@ Array Array::to(const Place &target) const {
   // first so the raw memcpy below transfers the correct data layout.
   const Array &src = is_contiguous() ? *this : contiguous();
 
-  Array result(shape_, dtype(), target);
+  Array result = Array::empty(shape_, dtype(), target);
   size_t bytes = numel() * dtype_size(dtype());
 
   if (src.place().is_cpu() && target.is_cpu()) {
@@ -1082,7 +1090,7 @@ Array Array::to(const Array &other) const {
 Array Array::copy() const {
   INS_CHECK(defined(), "Cannot copy undefined array");
 
-  Array result(shape_, dtype(), place_);
+  Array result = Array::empty(shape_, dtype(), place_);
   size_t bytes = numel() * dtype_size(dtype());
 
   place_.copy_on_device(result.data(), data(), bytes);

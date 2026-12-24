@@ -4,6 +4,7 @@
 #include "insight/c_api/dtype.h"
 #include "insight/c_api/place.h"
 #include "insight/core/exception.h"
+#include "insight/core/memory_pool.h"
 #include "insight/init.h"
 #include <atomic>
 #include <cctype>
@@ -325,29 +326,11 @@ void Place::synchronize() const {
 }
 
 void *Place::allocate(size_t size) const {
-  const C_DeviceInterface *iface = device_interface();
-  INS_CHECK(iface != nullptr, "Device interface not available");
-  INS_CHECK(iface->device_memory_allocate != nullptr,
-            "Device memory_allocate not implemented");
-
-  C_Device_st dev;
-  dev.id = device_id_;
-  void *ptr = nullptr;
-  C_Status status = iface->device_memory_allocate(&dev, &ptr, size);
-  INS_CHECK(status == C_SUCCESS && ptr != nullptr, "GPU allocation failed for ",
-            size, " bytes on device ", device_id_);
-  return ptr;
+  return detail::memory_pool_allocate(kind_, device_id_, size);
 }
 
 void Place::deallocate(void *ptr, size_t size) const {
-  if (!ptr)
-    return;
-  const C_DeviceInterface *iface = device_interface();
-  if (iface && iface->device_memory_deallocate) {
-    C_Device_st dev;
-    dev.id = device_id_;
-    iface->device_memory_deallocate(&dev, ptr, size);
-  }
+  detail::memory_pool_deallocate(kind_, device_id_, ptr, size);
 }
 
 void Place::copy_from_host(void *dst, const void *src, size_t size) const {

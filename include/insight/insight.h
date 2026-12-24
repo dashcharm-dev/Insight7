@@ -5,6 +5,7 @@
 #include "insight/core/array.h"
 #include "insight/core/array_iterator.h"
 #include "insight/core/dtype.h"
+#include "insight/core/memory_pool.h"
 #include "insight/core/op_schema.h"
 #include "insight/core/place.h"
 #include "insight/core/shape.h"

@@ -225,7 +225,7 @@ Array row_lerp_dot(const Array &matrix, const Array &lo_indices,
                 ? weights.contiguous()
                 : weights.to(place, DType::F64).contiguous();
 
-  Array result(Shape({n}), DType::F64, place);
+  Array result = Array::empty(Shape({n}), DType::F64, place);
   if (n == 0) {
     return result;
   }
