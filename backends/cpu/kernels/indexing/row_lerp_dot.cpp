@@ -58,7 +58,9 @@ C_Status row_lerp_dot_kernel_cpu(void **inputs, void **outputs) {
   const int64_t ostride = out->strides[0];
 
   int failed = 0;
-#pragma omp parallel for schedule(static)
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) reduction(| : failed)
+#endif
   for (int64_t i = 0; i < n; ++i) {
     const int64_t l = lo_data[i];
     const int64_t h = hi_data[i];

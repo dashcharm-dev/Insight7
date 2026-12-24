@@ -22,6 +22,7 @@
 #include <complex>
 #include <numeric>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #ifndef M_PI
@@ -788,25 +789,57 @@ Array wiener(const Array &im, const std::vector<int64_t> &mysize,
 
   Place cpu = CPUPlace();
   DType work_dtype = (im.dtype() == DType::F32) ? DType::F32 : DType::F64;
-  Array im_work = im.dtype() == work_dtype ? im : im.to(work_dtype);
+  Array im_work = im.to(cpu).to(work_dtype).contiguous();
+  if (im.numel() == 0)
+    return im;
 
-  // Compute local mean using separable convolution
+  // Apply zero-padded box filters along each axis, sharing the traversal
+  // for the first and second moments.
   Array local_mean = im_work;
-  for (int d = 0; d < ndim; ++d) {
-    int64_t k_size = sz[d];
-    std::vector<double> kernel(k_size, 1.0 / k_size);
-    Array k_arr = to_array(kernel, work_dtype, cpu);
-    local_mean = convolve(local_mean, k_arr, "same");
-  }
-
-  // Compute local variance: E[x^2] - E[x]^2
-  Array im_sq = mul(im_work, im_work);
-  Array local_sq_mean = im_sq;
-  for (int d = 0; d < ndim; ++d) {
-    int64_t k_size = sz[d];
-    std::vector<double> kernel(k_size, 1.0 / k_size);
-    Array k_arr = to_array(kernel, work_dtype, cpu);
-    local_sq_mean = convolve(local_sq_mean, k_arr, "same");
+  Array local_sq_mean = mul(im_work, im_work);
+  int64_t stride = 1;
+  for (int d = ndim - 1; d >= 0; --d) {
+    const int64_t width = sz[d];
+    INS_CHECK(width > 0, "wiener: mysize[", d, "] must be positive, got ",
+              width);
+    const int64_t length = im.shape().dim(d);
+    Array next = Array::empty(im.shape(), work_dtype, cpu);
+    Array next_sq = Array::empty(im.shape(), work_dtype, cpu);
+    auto filter = [&](auto *out, auto *out_sq, const auto *in,
+                      const auto *in_sq) {
+      using Value = std::remove_pointer_t<decltype(out)>;
+      for (int64_t block = 0; block < im.numel(); block += length * stride) {
+        for (int64_t lane = 0; lane < stride; ++lane) {
+          const int64_t base = block + lane;
+          double sum = 0, sum_sq = 0;
+          int64_t begin = 0, end = 0;
+          for (int64_t i = 0; i < length; ++i) {
+            while (end < length && end - i <= (width - 1) / 2) {
+              const auto index = base + end++ * stride;
+              sum += in[index];
+              sum_sq += in_sq[index];
+            }
+            if (begin < i - width / 2) {
+              const auto index = base + begin++ * stride;
+              sum -= in[index];
+              sum_sq -= in_sq[index];
+            }
+            const auto index = base + i * stride;
+            out[index] = static_cast<Value>(sum / width);
+            out_sq[index] = static_cast<Value>(sum_sq / width);
+          }
+        }
+      }
+    };
+    if (work_dtype == DType::F32)
+      filter(next.data<float>(), next_sq.data<float>(),
+             local_mean.data<float>(), local_sq_mean.data<float>());
+    else
+      filter(next.data<double>(), next_sq.data<double>(),
+             local_mean.data<double>(), local_sq_mean.data<double>());
+    local_mean = std::move(next);
+    local_sq_mean = std::move(next_sq);
+    stride *= length;
   }
 
   Array local_var = sub(local_sq_mean, mul(local_mean, local_mean));

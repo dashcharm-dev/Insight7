@@ -5,7 +5,7 @@
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "bindings", "julia"))
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "build", "bindings", "julia"))
 
-using Insight
+import Insight
 
 # Try GPU
 try
@@ -40,7 +40,7 @@ tpl_data = [sin(2 * pi * i / n) for i in 1:n]
 sig_data = vcat(tpl_data, zeros(n))
 tpl = Insight.from_data(tpl_data)
 tpl_gpu = Insight.to_array(tpl, Insight.GPUPlace(0))
-sig = Insight.from_data(sig_data)
+sig = Insight.reshape(Insight.from_data(sig_data), [2*n, 1])
 sig_gpu = Insight.to_array(sig, Insight.GPUPlace(0))
 result = Insight.pulse_compression(sig_gpu, tpl_gpu)
 check("pulse_compression", Insight.numel(result) > 0)

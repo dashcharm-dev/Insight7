@@ -170,6 +170,30 @@ TEST_F(MemoryTestCPU, MemoryPoolReusesFreedBlocks) {
   EXPECT_EQ(after_clear.cached_bytes, 0u);
 }
 
+TEST_F(MemoryTestCPU, NearbySizesReuseCapacityAndLowerLimitTrimsCache) {
+  const auto place = ins::CPUPlace(0);
+  const auto old_limit = ins::memory_pool_limit_bytes();
+  ins::clear_memory_pool(ins::DeviceKind::CPU, 0);
+  ins::set_memory_pool_limit_bytes(16384);
+  auto *first = place.allocate(4097);
+  place.deallocate(first, 4097);
+  auto *second = place.allocate(4352);
+  EXPECT_EQ(first, second);
+  place.deallocate(second, 4352);
+  auto *bigger = place.allocate(8192);
+  place.deallocate(bigger, 8192);
+  const auto stats = ins::memory_pool_stats(ins::DeviceKind::CPU, 0);
+  EXPECT_EQ(stats.cached_bytes, 4352u + 8192u);
+  EXPECT_EQ(stats.reuse_count, 1u);
+  ins::set_memory_pool_limit_bytes(5000);
+  EXPECT_EQ(ins::memory_pool_stats(ins::DeviceKind::CPU, 0).cached_bytes,
+            4352u);
+  ins::set_memory_pool_limit_bytes(0);
+  EXPECT_EQ(ins::memory_pool_stats(ins::DeviceKind::CPU, 0).cached_bytes, 0u);
+  ins::set_memory_pool_limit_bytes(old_limit);
+  ins::clear_memory_pool(ins::DeviceKind::CPU, 0);
+}
+
 TEST_F(MemoryTestCPU, MemoryPoolZeroLimitDisablesCaching) {
   const ins::Place place = ins::CPUPlace(0);
   const size_t old_limit = ins::memory_pool_limit_bytes();

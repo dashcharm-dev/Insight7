@@ -301,16 +301,30 @@ TEST_F(CreationTest, OnesLike) {
   }
 }
 
-// ========== GPU not available: must throw ==========
-
-TEST_F(CreationTest, GpuThrowsWithoutBackend) {
-  // Only CPU backend is loaded (init() in SetUpTestSuite).
-  // Attempting to use GPU must throw an exception.
-  Array a = ones({3}, DType::F32, CPUPlace());
-  EXPECT_THROW(a.to(GPUPlace(0)), std::exception);
+TEST_F(CreationTest, TransferRespectsLoadedBackends) {
+  Array a = ones({3}, DType::F32);
+  ASSERT_EQ(a.place(), CPUPlace());
+  if (!has_device(DeviceKind::GPU)) {
+    EXPECT_THROW(a.to(GPUPlace(0)), std::exception);
+    return;
+  }
+  Array gpu = a.to(GPUPlace(0));
+  EXPECT_EQ(gpu.place(), GPUPlace(0));
+  EXPECT_EQ(get_device(), CPUPlace());
+  Array host = add(gpu, gpu).to(CPUPlace());
+  for (int i = 0; i < 3; ++i)
+    EXPECT_FLOAT_EQ(host.data<float>()[i], 2.0f);
 }
 
-TEST_F(CreationTest, SetDeviceGpuThrowsWithoutBackend) {
-  Array a = ones({3}, DType::F32, CPUPlace());
-  EXPECT_THROW(a.to(GPUPlace(0)), std::exception);
+TEST_F(CreationTest, RestoreCPUAfterSelectingGPU) {
+  if (has_device(DeviceKind::GPU)) {
+    set_device(GPUPlace(0));
+    EXPECT_EQ(ones({3}, DType::F32).place(), GPUPlace(0));
+  } else {
+    EXPECT_THROW(set_device(GPUPlace(0)), std::exception);
+  }
+  set_device(CPUPlace());
+  Array host = ones({3}, DType::F32);
+  ASSERT_EQ(host.place(), CPUPlace());
+  EXPECT_FLOAT_EQ(host.data<float>()[0], 1.0f);
 }

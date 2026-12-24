@@ -5,7 +5,7 @@
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "bindings", "julia"))
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "build", "bindings", "julia"))
 
-using Insight
+import Insight
 
 # Try GPU
 try
@@ -92,20 +92,18 @@ check("sinc_size1", Insight.numel(y) == 1 && approx(Insight.item(y, 0), 1.0, ato
 # ============================================================================
 println("=== Convolve ===")
 
-try
+let
     a = Insight.from_data([1.0, 2.0, 3.0])
     v = Insight.from_data([1.0, 1.0])
-    local c = Insight.convolve(a, v, "full")
+    local c = Insight.convolve(a, v; mode="full")
     check("convolve_full_numel", Insight.numel(c) == 4)
     check("convolve_full_0", approx(Insight.item(c, 0), 1.0, atol=1e-5))
     check("convolve_full_1", approx(Insight.item(c, 1), 3.0, atol=1e-5))
     check("convolve_full_2", approx(Insight.item(c, 2), 5.0, atol=1e-5))
     check("convolve_full_3", approx(Insight.item(c, 3), 3.0, atol=1e-5))
 
-    c = Insight.convolve(a, v, "same")
+    c = Insight.convolve(a, v; mode="same")
     check("convolve_same_numel", Insight.numel(c) == 3)
-catch e
-    println("SKIP: convolve (requires FFTW3): $e")
 end
 
 # ============================================================================
@@ -113,13 +111,11 @@ end
 # ============================================================================
 println("=== Correlate ===")
 
-try
+let
     a = Insight.from_data([1.0, 2.0, 3.0])
     b = Insight.from_data([1.0, 1.0])
-    local c = Insight.signal.correlate(a, b, "full")
+    local c = Insight.signal.correlate(a, b; mode="full")
     check("correlate_full", Insight.numel(c) == 4)
-catch e
-    println("SKIP: correlate (requires FFTW3): $e")
 end
 
 # ============================================================================

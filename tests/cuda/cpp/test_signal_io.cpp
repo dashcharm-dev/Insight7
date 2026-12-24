@@ -1,5 +1,6 @@
 // tests/cuda/test_signal_io.cpp
 #include "insight/insight.h"
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -24,12 +25,27 @@ protected:
     } catch (...) {
       GTEST_SKIP() << "GPU not available";
     }
-    std::filesystem::create_directories("/tmp/insight_io_test_gpu");
   }
-  static void TearDownTestSuite() {
-    std::filesystem::remove_all("/tmp/insight_io_test_gpu");
+
+  void SetUp() override {
+    const auto root = std::filesystem::temp_directory_path();
+    const auto stamp =
+        std::chrono::steady_clock::now().time_since_epoch().count();
+    for (int attempt = 0; attempt < 100; ++attempt) {
+      auto path = root / ("insight_io_gpu_" + std::to_string(stamp) + "_" +
+                          std::to_string(attempt));
+      if (std::filesystem::create_directory(path)) {
+        tmp_dir = path.string();
+        return;
+      }
+    }
+    FAIL() << "Cannot reserve a temporary directory under " << root;
   }
-  void SetUp() override { tmp_dir = "/tmp/insight_io_test_gpu"; }
+
+  void TearDown() override {
+    if (!tmp_dir.empty())
+      std::filesystem::remove_all(tmp_dir);
+  }
 
   std::string tmp_dir;
 };

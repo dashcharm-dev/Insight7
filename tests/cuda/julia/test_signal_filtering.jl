@@ -5,7 +5,7 @@
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "bindings", "julia"))
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "build", "bindings", "julia"))
 
-using Insight
+import Insight
 
 # Try GPU
 try
@@ -71,7 +71,7 @@ check("detrend_linear_numel", Insight.numel(y) == 5)
 linear_ok = true
 for i in 0:4
     if !approx(Insight.item(y, i), 0.0, atol=1e-10)
-        linear_ok = false; break
+        global linear_ok = false; break
     end
 end
 check("detrend_linear_zero", linear_ok)
@@ -81,7 +81,7 @@ y = Insight.signal.detrend(x, axis=-1, type="linear")
 noisy_ok = true
 for i in 0:4
     if !approx(Insight.item(y, i), 0.0, atol=0.2)
-        noisy_ok = false; break
+        global noisy_ok = false; break
     end
 end
 check("detrend_linear_noisy", noisy_ok)
@@ -95,7 +95,7 @@ b = Insight.from_data([1.0, 1.0])
 a = Insight.from_data([1.0])
 x = Insight.from_data([1.0, 0.0, 0.0, 0.0, 0.0])
 y = Insight.signal.lfilter(b, a, x)
-check("lfilter_fir_numel", Insight.numel(y) == 6)
+check("lfilter_fir_numel", Insight.numel(y) == Insight.numel(x))
 check("lfilter_fir_0", approx(Insight.item(y, 0), 1.0, atol=1e-10))
 check("lfilter_fir_1", approx(Insight.item(y, 1), 1.0, atol=1e-10))
 check("lfilter_fir_2", approx(Insight.item(y, 2), 0.0, atol=1e-10))

@@ -5,7 +5,7 @@
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "bindings", "julia"))
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "build", "bindings", "julia"))
 
-using Insight
+import Insight
 
 # Try GPU
 try
@@ -38,7 +38,7 @@ function make_fm_signal(n::Int, fs::Float64, fc::Float64, fm::Float64, dev::Floa
         phase[i] = phase[i-1] + 2 * pi * (fc + dev * message[i-1]) * dt
     end
     signal = [cos(p) for p in phase]
-    cpu_arr = Insight.from_data(signal)
+    cpu_arr = Insight.to_complex(Insight.from_data(signal))
     return Insight.to_array(cpu_arr, Insight.GPUPlace(0))
 end
 
@@ -55,17 +55,17 @@ check("fm_demod", Insight.numel(result) > 0)
 # fm_demod output length
 x = make_fm_signal(256, 256.0, 20.0, 2.0, 5.0)
 result = Insight.fm_demod(x)
-check("fm_demod_length", Insight.numel(result) == 256)
+check("fm_demod_length", Insight.numel(result) == 255)
 
 # fm_demod short signal
 x = make_fm_signal(128, 256.0, 10.0, 1.0, 3.0)
 result = Insight.fm_demod(x)
-check("fm_demod_short", Insight.numel(result) == 128)
+check("fm_demod_short", Insight.numel(result) == 127)
 
 # fm_demod longer signal
 x = make_fm_signal(1024, 256.0, 20.0, 2.0, 10.0)
 result = Insight.fm_demod(x)
-check("fm_demod_long", Insight.numel(result) == 1024)
+check("fm_demod_long", Insight.numel(result) == 1023)
 
 # ============================================================================
 # Results

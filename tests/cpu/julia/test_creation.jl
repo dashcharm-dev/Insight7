@@ -61,6 +61,12 @@ a = Insight.from_data(Float32[1 2 3; 4 5 6])
 check("from_data_2d numel", Insight.numel(a) == 6)
 check("from_data_2d ndim", Insight.ndim(a) == 2)
 
+# Upload logical values from a strided Julia view, then round-trip by place.
+v = view(Float64[1, 2, 3, 4, 5], 1:2:5)
+a = Insight.from_data(v)
+check("from_data_strided", Insight.to_array(a) == [1, 3, 5])
+check("to_cpu", Insight.to_array(Insight.to(a, Insight.CPUPlace())) == [1, 3, 5])
+
 # dtype_float64
 a = Insight.zeros(Int64[3], Insight.float64)
 check("dtype_float64", Insight.dtype(a) == Insight.float64)

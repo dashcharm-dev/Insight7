@@ -39,7 +39,7 @@ check("mean", Insight.numel(m) == 1)
 
 # mean_axis
 m = Insight.mean(b, axis=1)
-check("mean_axis", Insight.numel(m) == 2)
+check("mean_axis", vec(Insight.to_array(m)) == [2.5, 3.5, 4.5])
 
 # max
 c = Insight.to_array(Insight.from_data([3.0, 1.0, 4.0, 1.0, 5.0]), Insight.GPUPlace(0))

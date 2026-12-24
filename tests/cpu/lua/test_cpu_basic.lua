@@ -296,12 +296,15 @@ describe("CPU Binding Tests", function()
   end)
 
   -- ========================================================================
-  -- GPU not available: must throw
+  -- Device transfers and selection
   -- ========================================================================
 
-  it("gpu_throws_without_backend", function()
+  it("transfer respects available backends", function()
     if ins.has_device("gpu") then
-      pending("GPU available")
+      local a = ins.ones({ 3 }, ins.float32)
+      local host = a:to(ins.GPUPlace(0)):to(ins.CPUPlace())
+      assert.are.equal(1, host:get(0))
+      return
     end
     local a = ins.ones({ 3 }, ins.float32)
     assert.has_error(function()
@@ -309,9 +312,13 @@ describe("CPU Binding Tests", function()
     end)
   end)
 
-  it("set_device_gpu_throws", function()
+  it("select and restore device", function()
     if ins.has_device("gpu") then
-      pending("GPU available")
+      ins.set_device(ins.GPUPlace(0))
+      local a = ins.ones({ 3 }, ins.float32)
+      ins.set_device(ins.CPUPlace())
+      assert.are.equal(1, a:to(ins.CPUPlace()):get(0))
+      return
     end
     assert.has_error(function()
       ins.set_device(ins.GPUPlace(0))

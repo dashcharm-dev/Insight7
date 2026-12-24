@@ -54,7 +54,7 @@ check("set_F", Insight.numel(kf.F) == 4)
 
 # set H
 H = Insight.from_data([1.0, 0.0])
-H = Insight.reshape(H, [1, 2])
+H = Insight.reshape(H, [2, 1])
 kf.H = H
 check("set_H", Insight.numel(kf.H) == 2)
 
@@ -65,7 +65,7 @@ check("predict", Insight.numel(x_after) == 2)
 
 # update
 z = Insight.from_data([1.0])
-Insight.update(kf, z)
+Insight.update(kf, Insight.reshape(z, [1, 1]))
 x_after = kf.x
 check("update", Insight.numel(x_after) == 2)
 
@@ -74,13 +74,13 @@ kf2 = Insight.KalmanFilter(2, 1)
 F2 = Insight.from_data([1.0, 1.0, 0.0, 1.0])
 F2 = Insight.reshape(F2, [2, 2])
 H2 = Insight.from_data([1.0, 0.0])
-H2 = Insight.reshape(H2, [1, 2])
+H2 = Insight.reshape(H2, [2, 1])
 kf2.F = F2
 kf2.H = H2
 for _ in 1:5
     Insight.predict(kf2)
     z2 = Insight.from_data([1.0])
-    Insight.update(kf2, z2)
+    Insight.update(kf2, Insight.reshape(z2, [1, 1]))
 end
 check("predict_update_cycle", Insight.numel(kf2.x) == 2)
 

@@ -5,7 +5,7 @@
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "bindings", "julia"))
 push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "..", "build", "bindings", "julia"))
 
-using Insight
+import Insight
 
 # Try GPU
 try
@@ -266,7 +266,7 @@ w = Insight.signal.get_window("boxcar", 8)
 check("get_window_boxcar_numel", Insight.numel(w) == 8)
 check("get_window_boxcar_values", all_approx(w, ones(8)))
 
-w = Insight.signal.get_window("hann", 5)
+w = Insight.signal.get_window("hann", 5; fftbins=false)
 ref = Insight.signal.hann(5)
 check("get_window_hann", all_approx(w, [Insight.item(ref, i) for i in 0:4]))
 
