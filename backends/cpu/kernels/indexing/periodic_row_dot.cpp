@@ -36,11 +36,17 @@ INS_ROW_AVX int64_t accumulate_avx(const double *a, const double *h,
   const auto fraction = _mm256_set1_pd(f);
   auto acc = _mm256_setzero_pd();
   int64_t j = 0;
-  for (; j <= count - 4; j += 4) {
-    const auto x = _mm256_loadu_pd(a + j);
-    const auto delta = _mm256_sub_pd(_mm256_loadu_pd(h + j), x);
-    const auto value = _mm256_add_pd(x, _mm256_mul_pd(delta, fraction));
-    acc = _mm256_add_pd(acc, _mm256_mul_pd(value, _mm256_loadu_pd(w + j)));
+  if (f == 0) {
+    for (; j <= count - 4; j += 4)
+      acc = _mm256_add_pd(
+          acc, _mm256_mul_pd(_mm256_loadu_pd(a + j), _mm256_loadu_pd(w + j)));
+  } else {
+    for (; j <= count - 4; j += 4) {
+      const auto x = _mm256_loadu_pd(a + j);
+      const auto delta = _mm256_sub_pd(_mm256_loadu_pd(h + j), x);
+      const auto value = _mm256_add_pd(x, _mm256_mul_pd(delta, fraction));
+      acc = _mm256_add_pd(acc, _mm256_mul_pd(value, _mm256_loadu_pd(w + j)));
+    }
   }
   _mm256_storeu_pd(lanes, acc);
   return j;
@@ -82,6 +88,24 @@ template <class T> C_Status periodic_cpu(void **inputs, void **outputs) {
     const T f = static_cast<T>(x - static_cast<double>(l));
     T lanes[4] = {};
     int64_t j = 0;
+    if (x == static_cast<double>(l)) {
+      // Keep the same four partial sums and scalar tail as interpolation.
+#ifdef INS_ROW_AVX
+      if constexpr (std::is_same_v<T, double>) {
+        if (use_avx && count >= 32)
+          j = accumulate_avx(a, h, w, f, count, lanes);
+      }
+#endif
+      for (; j <= count - 4; j += 4) {
+        for (int k = 0; k < 4; ++k)
+          lanes[k] += a[j + k] * w[j + k];
+      }
+      T sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+      for (; j < count; ++j)
+        sum += a[j] * w[j];
+      out[i] = sum;
+      continue;
+    }
 #if defined(__SSE2__) || defined(_M_X64)
     if constexpr (std::is_same_v<T, double>) {
 #ifdef INS_ROW_AVX
