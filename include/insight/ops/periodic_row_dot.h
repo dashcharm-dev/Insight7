@@ -99,6 +99,8 @@ struct RowDotProfile {
 /// Synchronous host batch against a resident, contiguous [rows, cols] matrix.
 /// Wrap positions modulo rows, interpolate adjacent rows, then dot each
 /// interpolated row with its own weights. Nonfinite positions produce zero.
+/// Exact integer positions read only the selected row, even if the adjacent
+/// row contains nonfinite values.
 /// Reuse one workspace per concurrent caller. GPU capacity grows on demand.
 template <class T> class PeriodicRowDot {
   static_assert(std::is_same_v<T, double> || std::is_same_v<T, float>);

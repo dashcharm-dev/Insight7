@@ -2,6 +2,7 @@
 #include "insight/ops/creation.h"
 #include "insight/ops/periodic_row_dot.h"
 #include "insight/ops/transpose_upload.h"
+#include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
 
@@ -32,6 +33,23 @@ inline void check_periodic_row_dot(const Place &place) {
                    std::vector<double>(18, 1));
   EXPECT_EQ(result, (std::vector<double>{8.25, 10.5, 15, 0, 0, 6}));
   EXPECT_EQ(op(m, {0.5}, {1, 0, 0}), std::vector<double>{2.5});
+  // Integer samples do not interpolate with a nonfinite neighbor.
+  for (int64_t width : {3, 35, 513}) {
+    std::vector<double> data(2 * width,
+                             std::numeric_limits<double>::quiet_NaN());
+    std::fill_n(data.begin() + width, width, 2.0);
+    auto matrix = to_array(data, Shape({2, width}), DType::F64, place);
+    std::vector<double> weights(width, 0.5);
+    RowDotBatch<double> exact(width);
+    exact.append(-1, 0, weights.data(), width);
+    exact.repeat(3);
+    exact.repeat(0.5);
+    auto values = op(matrix, exact);
+    ASSERT_EQ(values.size(), 3u);
+    EXPECT_EQ(values[0], width);
+    EXPECT_EQ(values[1], width);
+    EXPECT_TRUE(std::isnan(values[2]));
+  }
   RowDotBatch<double> packed(3);
   EXPECT_ANY_THROW(packed.repeat(0));
   const double w[] = {2, 3};

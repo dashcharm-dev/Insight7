@@ -39,8 +39,14 @@ __global__ void periodic_kernel(InsightPeriodicRows b, T *out) {
         (interval ? static_cast<int64_t>(interval->offset) : i * b.cols);
     const T f = static_cast<T>(x - static_cast<double>(l));
     T sum = 0;
-    for (int64_t j = first_thread; j < count; j += step)
-      sum += (a[j] + (h[j] - a[j]) * f) * w[j];
+    // All lanes reducing this sample take the same branch.
+    if (x == static_cast<double>(l)) {
+      for (int64_t j = first_thread; j < count; j += step)
+        sum += a[j] * w[j];
+    } else {
+      for (int64_t j = first_thread; j < count; j += step)
+        sum += (a[j] + (h[j] - a[j]) * f) * w[j];
+    }
     for (int d = 16; d; d /= 2)
       sum += __shfl_down_sync(0xffffffff, sum, d);
     if constexpr (Narrow) {
