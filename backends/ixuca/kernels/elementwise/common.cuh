@@ -93,8 +93,8 @@ elementwise_offset_with_base(int64_t linear, const ElementwiseMetadata *meta,
 
 // Half-precision arithmetic helpers (avoid ambiguous conversion on CUDA 11.8)
 // CUDA 11.8 only has __hadd for __half; others must cast through float
-// CoreX provides hdiv(__half) via ixuca_fp16.hpp; guard ours to avoid
-// redefinition.
+// CoreX provides a device-only hdiv(__half) that is invisible in the host
+// pass, so IXUCA kernels use our own insight_hdiv helpers instead.
 __device__ __forceinline__ __half hadd(__half a, __half b) {
   return __hadd(a, b);
 }
@@ -104,11 +104,9 @@ __device__ __forceinline__ __half hsub(__half a, __half b) {
 __device__ __forceinline__ __half hmul(__half a, __half b) {
   return __float2half(__half2float(a) * __half2float(b));
 }
-#ifndef __IXUCA_FP16_HPP__
-__device__ __forceinline__ __half hdiv(__half a, __half b) {
+__device__ __forceinline__ __half insight_hdiv(__half a, __half b) {
   return __float2half(__half2float(a) / __half2float(b));
 }
-#endif
 __device__ __forceinline__ __half hneg(__half a) {
   return __float2half(-__half2float(a));
 }
@@ -126,8 +124,8 @@ __device__ __forceinline__ __nv_bfloat16 hmul(__nv_bfloat16 a,
                                               __nv_bfloat16 b) {
   return __float2bfloat16(__bfloat162float(a) * __bfloat162float(b));
 }
-__device__ __forceinline__ __nv_bfloat16 hdiv(__nv_bfloat16 a,
-                                              __nv_bfloat16 b) {
+__device__ __forceinline__ __nv_bfloat16 insight_hdiv(__nv_bfloat16 a,
+                                                      __nv_bfloat16 b) {
   return __float2bfloat16(__bfloat162float(a) / __bfloat162float(b));
 }
 __device__ __forceinline__ __nv_bfloat16 hneg(__nv_bfloat16 a) {

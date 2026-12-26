@@ -16,10 +16,18 @@ static std::unordered_map<std::string, KernelEntry> &local_registry() {
   return reg;
 }
 
+// Iluvatar ivcore hardware has no native FP64 arithmetic, and the kernels are
+// compiled with -mllvm --skip-double, so F64/C64 kernels cannot produce correct
+// results on the device. Report C_FALLBACK so the framework runs the operator
+// on the CPU backend instead of returning garbage.
+static C_Status ixuca_f64_cpu_fallback(void **, void **) { return C_FALLBACK; }
+
 void ixuca_register_kernel(const char *op_name, int32_t dtype,
                            InsightKernel func) {
   if (!op_name || !func)
     return;
+  if (dtype == INSIGHT_DTYPE_F64 || dtype == INSIGHT_DTYPE_C64)
+    func = ixuca_f64_cpu_fallback;
   std::string key =
       std::string(op_name) + "_" + std::to_string(static_cast<int>(dtype));
   local_registry()[key] = {op_name, dtype, func};

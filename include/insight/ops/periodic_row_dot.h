@@ -28,6 +28,8 @@ public:
   size_t size() const { return rows_.size(); }
   size_t width() const { return width_; }
   size_t weight_count() const { return weights_.size(); }
+  const std::vector<InsightRowInterval> &intervals() const { return rows_; }
+  const std::vector<T> &weights() const { return weights_; }
   void clear() {
     max_width_ = 0;
     rows_.clear();
@@ -162,33 +164,52 @@ private:
     const auto *intervals = packed ? packed->rows_.data() : nullptr;
     const auto max_width =
         packed ? packed->max_width_ : static_cast<size_t>(cols);
-    const auto lookup = [&](const char *name) {
-      return insight_find_kernel(name, static_cast<int32_t>(place.kind()),
+    const auto lookup = [&](const char *name, const ins::Place &target) {
+      return insight_find_kernel(name, static_cast<int32_t>(target.kind()),
                                  static_cast<int32_t>(type));
     };
     // Packed intervals may be much shorter than the matrix row. A single
     // warp can handle each short interval without a block-wide barrier.
+    // Devices without FP64 (for example Iluvatar CoreX) can expose a variant
+    // whose descriptor carries single-precision positions, so the kernel does
+    // not perform any double arithmetic. Only float matrices can use it.
     InsightKernel kernel = nullptr;
     constexpr size_t narrow_limit = 512;
-    if (!place.is_cpu() && max_width <= narrow_limit)
-      kernel = lookup("periodic_row_dot_narrow");
+    if constexpr (std::is_same_v<T, float>) {
+      if (!place.is_cpu() && max_width <= narrow_limit)
+        kernel = lookup("periodic_row_dot_narrow_fpos", place);
+      if (!kernel && !place.is_cpu())
+        kernel = lookup("periodic_row_dot_fpos", place);
+    }
+    const bool use_fpos = kernel != nullptr;
+    bool run_on_cpu = place.is_cpu();
+    if (!kernel && !place.is_cpu() && max_width <= narrow_limit)
+      kernel = lookup("periodic_row_dot_narrow", place);
     if (!kernel)
-      kernel = lookup("periodic_row_dot");
+      kernel = lookup("periodic_row_dot", place);
+    if (!kernel && !run_on_cpu) {
+      kernel = lookup("periodic_row_dot", ins::CPUPlace(0));
+      run_on_cpu = true;
+    }
     INS_CHECK(kernel, "periodic_row_dot: no ", dtype_name(type), " kernel on ",
               place.to_string(), ", load the CPU or CUDA backend");
     std::vector<T> result(n);
     InsightPeriodicRows batch{matrix.data(),          positions, intervals,
                               weights.data(),         rows,      cols,
                               static_cast<int64_t>(n)};
+    InsightPeriodicRowsF32 fpos_batch{matrix.data(),          nullptr, nullptr,
+                                      weights.data(),         rows,    cols,
+                                      static_cast<int64_t>(n)};
     using Clock = std::chrono::steady_clock;
     using Milliseconds = std::chrono::duration<double, std::milli>;
     Clock::time_point upload_start, dispatch_start, download_start;
     std::optional<Timer> timer;
     T *output = result.data();
-    if (!place.is_cpu()) {
+    if (!run_on_cpu) {
       place.set_current();
       const size_t row_bytes =
-          intervals ? sizeof(InsightRowInterval) : sizeof(double);
+          use_fpos ? (intervals ? sizeof(InsightRowIntervalF32) : sizeof(float))
+                   : (intervals ? sizeof(InsightRowInterval) : sizeof(double));
       const size_t weight_bytes = weights.size() * sizeof(T);
       const size_t limit = static_cast<size_t>(INT64_MAX);
       INS_CHECK(weight_bytes <= limit &&
@@ -200,7 +221,27 @@ private:
         timer.emplace(place);
         upload_start = Clock::now();
       }
-      if (intervals) {
+      if (use_fpos) {
+        if (intervals) {
+          std::vector<InsightRowIntervalF32> host_rows(n);
+          for (size_t i = 0; i < n; ++i) {
+            host_rows[i] = {static_cast<float>(intervals[i].position),
+                            intervals[i].offset, intervals[i].first,
+                            intervals[i].count};
+          }
+          auto *device_rows = scratch_.take<InsightRowIntervalF32>(n);
+          place.copy_from_host(device_rows, host_rows.data(), n * row_bytes);
+          fpos_batch.intervals = device_rows;
+        } else {
+          std::vector<float> host_positions(n);
+          for (size_t i = 0; i < n; ++i)
+            host_positions[i] = static_cast<float>(positions[i]);
+          auto *device_positions = scratch_.take<float>(n);
+          place.copy_from_host(device_positions, host_positions.data(),
+                               n * row_bytes);
+          fpos_batch.positions = device_positions;
+        }
+      } else if (intervals) {
         auto *device_rows = scratch_.take<InsightRowInterval>(n);
         place.copy_from_host(device_rows, intervals, n * row_bytes);
         batch.intervals = device_rows;
@@ -212,28 +253,60 @@ private:
       auto *device_weights = scratch_.take<T>(weights.size());
       place.copy_from_host(device_weights, weights.data(), weight_bytes);
       batch.weights = device_weights;
+      fpos_batch.weights = device_weights;
       output = scratch_.take<T>(n);
+      // This kernel takes a host descriptor, so dispatch directly without Array
+      // metadata conversion or a fallback that would misinterpret device
+      // pointers.
+      void *inputs[] = {use_fpos ? static_cast<void *>(&fpos_batch)
+                                 : static_cast<void *>(&batch),
+                        nullptr};
+      void *outputs[] = {output, nullptr};
+      if (profile) {
+        dispatch_start = Clock::now();
+        if (timer)
+          timer->start();
+      }
+      const auto status = kernel(inputs, outputs);
+      if (status == C_FALLBACK && !place.is_cpu()) {
+        run_on_cpu = true;
+      } else {
+        INS_CHECK(status == C_SUCCESS, "periodic_row_dot failed on ",
+                  place.to_string(), ": ", place.get_last_error());
+      }
+      if (profile) {
+        if (timer)
+          timer->stop();
+        download_start = Clock::now();
+      }
+      if (!run_on_cpu)
+        place.copy_to_host(result.data(), output, n * sizeof(T));
     }
-    // This kernel takes a host descriptor, so dispatch directly without Array
-    // metadata conversion or a fallback that would misinterpret device
-    // pointers.
-    void *inputs[] = {&batch, nullptr};
-    void *outputs[] = {output, nullptr};
-    if (profile) {
-      dispatch_start = Clock::now();
-      if (timer)
-        timer->start();
+    if (run_on_cpu) {
+      // Some GPU backends (for example Iluvatar CoreX without FP64) cannot
+      // execute this dtype. Run the operator on the CPU backend instead.
+      Array host_matrix = matrix;
+      if (!place.is_cpu()) {
+        host_matrix = matrix.to(ins::CPUPlace(0));
+        kernel = lookup("periodic_row_dot", ins::CPUPlace(0));
+        INS_CHECK(kernel,
+                  "periodic_row_dot: CPU fallback kernel not found for ",
+                  dtype_name(type));
+      }
+      InsightPeriodicRows cpu_batch{
+          host_matrix.data(),     positions, intervals,
+          weights.data(),         rows,      cols,
+          static_cast<int64_t>(n)};
+      void *cpu_inputs[] = {&cpu_batch, nullptr};
+      void *cpu_outputs[] = {result.data(), nullptr};
+      const auto cpu_status = kernel(cpu_inputs, cpu_outputs);
+      INS_CHECK(cpu_status == C_SUCCESS,
+                "periodic_row_dot CPU fallback failed: ",
+                ins::CPUPlace(0).get_last_error());
+      if (profile) {
+        dispatch_start = download_start = Clock::now();
+      }
     }
-    const auto status = kernel(inputs, outputs);
-    INS_CHECK(status == C_SUCCESS, "periodic_row_dot failed on ",
-              place.to_string(), ": ", place.get_last_error());
-    if (profile) {
-      if (timer)
-        timer->stop();
-      download_start = Clock::now();
-    }
-    if (!place.is_cpu())
-      place.copy_to_host(result.data(), output, n * sizeof(T));
     if (profile) {
       const auto finish = Clock::now();
       RowDotProfile stats;

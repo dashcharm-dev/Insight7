@@ -8,9 +8,13 @@ file(GLOB_RECURSE KERNEL_SOURCES "kernels/*.cu")
 file(GLOB_RECURSE DEVICE_SOURCES "device/*.cpp")
 file(GLOB_RECURSE REGISTRY_SOURCES "registry/*.cpp")
 
-set(IXUCA_CLANGXX "/usr/local/corex/bin/clang++")
-set(IXUCA_INCLUDE_DIR "/usr/local/corex/include")
-set(IXUCA_LIB_DIR "/usr/local/corex-4.3.8/lib64")
+set(IXUCA_COREX_ROOT "/usr/local/corex"
+    CACHE PATH "Iluvatar CoreX SDK root directory")
+set(IXUCA_GPU_ARCH "ivcore11"
+    CACHE STRING "Iluvatar CoreX GPU architecture for kernel compilation")
+set(IXUCA_CLANGXX "${IXUCA_COREX_ROOT}/bin/clang++")
+set(IXUCA_INCLUDE_DIR "${IXUCA_COREX_ROOT}/include")
+set(IXUCA_LIB_DIR "${IXUCA_COREX_ROOT}/lib64")
 
 # Step 1: Compile each .cu kernel to .o (without RDC — each kernel file is self-contained)
 set(KERNEL_OBJECTS "")
@@ -24,11 +28,12 @@ foreach(_src ${KERNEL_SOURCES})
         OUTPUT ${_obj}
         COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/kernels"
         COMMAND ${IXUCA_CLANGXX} -fPIC -std=c++17
-            --cuda-gpu-arch=ivcore11
+            --cuda-gpu-arch=${IXUCA_GPU_ARCH}
             -Xclang -fcuda-allow-variadic-functions -mllvm --skip-double
             -I${IXUCA_INCLUDE_DIR}
-            -I${CMAKE_SOURCE_DIR}/include
+            -I${CMAKE_CURRENT_SOURCE_DIR}/../../include
             -DINSIGHT_GPU_BACKEND_EXPORTS
+            -DINSIGHT_IXUCA_BACKEND=1
             -c ${_src} -o ${_obj}
         DEPENDS ${_src}
         COMMENT "Building IXUCA kernel ${_rel}"
@@ -45,13 +50,17 @@ add_library(insight_ixuca_backend SHARED
 target_compile_definitions(insight_ixuca_backend PRIVATE INSIGHT_GPU_BACKEND_EXPORTS)
 
 target_include_directories(insight_ixuca_backend
-    PUBLIC ${CMAKE_SOURCE_DIR}/include
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../../include
     PRIVATE ${IXUCA_INCLUDE_DIR}
 )
 
 target_link_directories(insight_ixuca_backend PRIVATE
     ${IXUCA_LIB_DIR}
-    "/usr/local/corex/lib"
+    "${IXUCA_COREX_ROOT}/lib"
+)
+set_target_properties(insight_ixuca_backend PROPERTIES
+    BUILD_RPATH "${IXUCA_LIB_DIR};${IXUCA_COREX_ROOT}/lib"
+    INSTALL_RPATH "${IXUCA_LIB_DIR};${IXUCA_COREX_ROOT}/lib"
 )
 
 target_link_libraries(insight_ixuca_backend
