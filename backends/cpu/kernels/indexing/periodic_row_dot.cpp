@@ -73,7 +73,14 @@ template <class T> C_Status periodic_cpu(void **inputs, void **outputs) {
       continue;
     }
     if (x < 0 || x >= rows) {
-      x = std::fmod(x, rows);
+      if (x >= rows && x < 0x1p52) {
+        // Integer periods multiply exactly here. If division rounds up,
+        // the negative remainder correction below restores one period.
+        const auto periods = static_cast<int64_t>(x / rows);
+        x -= static_cast<double>(periods) * rows;
+      } else {
+        x = std::fmod(x, rows);
+      }
       if (x < 0)
         x += rows;
       if (x >= rows)

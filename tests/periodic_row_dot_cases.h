@@ -33,6 +33,11 @@ inline void check_periodic_row_dot(const Place &place) {
                    std::vector<double>(18, 1));
   EXPECT_EQ(result, (std::vector<double>{8.25, 10.5, 15, 0, 0, 6}));
   EXPECT_EQ(op(m, {0.5}, {1, 0, 0}), std::vector<double>{2.5});
+  auto cycle =
+      to_array(std::vector<double>{1, 2, 4}, Shape({3, 1}), DType::F64, place);
+  EXPECT_EQ(op(cycle, {3, 8.5, 0x1p52 - 0.5, 0x1p52, 0x1p52 + 1},
+               std::vector<double>(5, 1)),
+            (std::vector<double>{1, 2.5, 1.5, 2, 4}));
   // Integer samples do not interpolate with a nonfinite neighbor.
   for (int64_t width : {3, 35, 513}) {
     std::vector<double> data(2 * width,
@@ -103,6 +108,19 @@ inline void check_periodic_row_dot(const Place &place) {
             place.is_cpu()
                 ? 0u
                 : 4 * sizeof(InsightRowInterval) + 4 * sizeof(double));
+  auto float_matrix = to_array(std::vector<float>{1, 2, 3, 4, 5, 6},
+                               Shape({2, 3}), DType::F32, place);
+  PeriodicRowDot<float> cast_op;
+  EXPECT_EQ(cast_op.sample_cast(float_matrix, shared, &profile),
+            (std::vector<float>{13, 23, 8, 28}));
+  EXPECT_EQ(profile.active_weights, 8u);
+  EXPECT_EQ(profile.stored_weights, 4u);
+  EXPECT_ANY_THROW(cast_op.sample_cast(float_matrix, RowDotBatch<double>(4)));
+  shared.clear();
+  shared.append(0.5, 2, w, 1);
+  shared.append(0, 0, nullptr, 0);
+  EXPECT_EQ(cast_op.sample_cast(float_matrix, shared),
+            (std::vector<float>{9, 0}));
   shared.clear();
   const double zero[] = {0.0, -0.0};
   shared.append(0, 0, zero, 1);

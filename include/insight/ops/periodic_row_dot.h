@@ -107,6 +107,7 @@ struct RowDotProfile {
 template <class T> class PeriodicRowDot {
   static_assert(std::is_same_v<T, double> || std::is_same_v<T, float>);
   Workspace scratch_;
+  std::vector<T> converted_weights_;
 
 public:
   PeriodicRowDot() = default;
@@ -117,18 +118,35 @@ public:
                             const std::vector<double> &positions,
                             const std::vector<T> &weights,
                             RowDotProfile *profile = nullptr) {
-    return run(matrix, positions.data(), positions.size(), weights, nullptr,
-               profile);
+    return run<T>(matrix, positions.data(), positions.size(), weights, nullptr,
+                  profile);
   }
   std::vector<T> operator()(const Array &matrix, const RowDotBatch<T> &batch,
                             RowDotProfile *profile = nullptr) {
     return run(matrix, nullptr, batch.size(), batch.weights_, &batch, profile);
   }
 
+  /// Convert stored weights once, borrowing the original interval layout.
+  /// Repeated rows keep their shared offsets and double-precision positions.
+  template <class U>
+  std::vector<T> sample_cast(const Array &matrix, const RowDotBatch<U> &batch,
+                             RowDotProfile *profile = nullptr) {
+    static_assert(std::is_same_v<U, float> || std::is_same_v<U, double>);
+    if constexpr (std::is_same_v<U, T>)
+      return (*this)(matrix, batch, profile);
+    converted_weights_.resize(batch.weights_.size());
+    std::transform(batch.weights_.begin(), batch.weights_.end(),
+                   converted_weights_.begin(),
+                   [](U value) { return static_cast<T>(value); });
+    return run(matrix, nullptr, batch.size(), converted_weights_, &batch,
+               profile);
+  }
+
 private:
+  template <class U>
   std::vector<T> run(const Array &matrix, const double *positions, size_t n,
                      const std::vector<T> &weights,
-                     const RowDotBatch<T> *packed, RowDotProfile *profile) {
+                     const RowDotBatch<U> *packed, RowDotProfile *profile) {
     constexpr auto type = dtype_of<T>();
     INS_CHECK(matrix.defined(), "periodic_row_dot: provide a defined matrix");
     INS_CHECK(matrix.dtype() == type, "periodic_row_dot: got matrix dtype ",
