@@ -49,7 +49,7 @@ __global__ void div_f16_kernel(const __half *a, const __half *b, __half *out,
       meta->b_offset + elementwise_offset(linear, meta, meta->b_strides);
   int64_t out_off =
       meta->out_offset + elementwise_offset(linear, meta, meta->out_strides);
-  out[out_off] = hdiv(a[a_off], b[b_off]);
+  out[out_off] = insight_hdiv(a[a_off], b[b_off]);
 }
 
 __global__ void div_bf16_kernel(const __nv_bfloat16 *a, const __nv_bfloat16 *b,
@@ -64,7 +64,7 @@ __global__ void div_bf16_kernel(const __nv_bfloat16 *a, const __nv_bfloat16 *b,
       meta->b_offset + elementwise_offset(linear, meta, meta->b_strides);
   int64_t out_off =
       meta->out_offset + elementwise_offset(linear, meta, meta->out_strides);
-  out[out_off] = hdiv(a[a_off], b[b_off]);
+  out[out_off] = insight_hdiv(a[a_off], b[b_off]);
 }
 
 __global__ void div_c32_kernel(const cuFloatComplex *a, const cuFloatComplex *b,
